@@ -1,0 +1,35 @@
+# Publish source files only. All generated files and output folders are private by default.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/README.txt
+!/Run Video Screenshot Compiler.bat
+!/_app/
+/_app/*
+!/_app/*.py
+!/_app/*_GUIDE.html
+!/_app/vsc_mcp/
+/_app/vsc_mcp/*
+!/_app/vsc_mcp/*.py
+!/_app/vsc_mcp/EVIDENCE_GUIDANCE.md
+!/_app/tests_mcp/
+/_app/tests_mcp/*
+!/_app/tests_mcp/test_*.py
+!/_app/tests_mcp/test_*.mjs
+!/_app/web_bridge/
+/_app/web_bridge/*
+!/_app/web_bridge/worker.mjs
+!/_app/browser-helper/
+/_app/browser-helper/*
+!/_app/browser-helper/extension/
+/_app/browser-helper/extension/*
+!/_app/browser-helper/extension/*.js
+!/_app/browser-helper/extension/*.html
+!/_app/browser-helper/extension/*.css
+!/_app/browser-helper/extension/manifest.json
+!/_app/browser-helper/extension/icons/
+/_app/browser-helper/extension/icons/*
+!/_app/browser-helper/extension/icons/16.png
+!/_app/browser-helper/extension/icons/48.png
+!/_app/browser-helper/extension/icons/128.png

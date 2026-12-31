@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choosing a speech model | Video Screenshot Compiler</title>
+<style>
+:root{color-scheme:light dark;--ink:#172a38;--paper:#fafbfc;--soft:#e4f4ef;--accent:#096350;--line:#d5dde2}
+@media(prefers-color-scheme:dark){:root{--ink:#e7edf5;--paper:#13212b;--soft:#193932;--accent:#85dfc7;--line:#435564}}
+body{max-width:820px;margin:3rem auto;padding:0 5%;font:16px/1.6 system-ui;color:var(--ink);background:var(--paper)}
+h1,h2{line-height:1.18;letter-spacing:-.025em}h1{font-size:2.25rem;margin:.35em 0}
+h2{font-size:1.42rem;margin:1.6em 0 .6em}
+header small{font-weight:650;text-transform:uppercase;letter-spacing:.12em;color:var(--accent)}
+a{color:var(--accent);text-underline-offset:.2em}aside{border-left:4px solid var(--accent);background:var(--soft);padding:.9em 1.2em}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);text-align:left;padding:.75em .4em;vertical-align:top}
+td:nth-child(2){white-space:nowrap}li+li{margin-top:.6em}code{overflow-wrap:anywhere}footer{border-top:1px solid var(--line);margin-top:2em;padding-top:1em;font-size:.9em}
+@media(max-width:550px){body{margin:1.6rem auto}table{font-size:.88em}}
+</style></head><body>
+<header><small>Video Screenshot Compiler &nbsp; / &nbsp; Step 2</small>
+<h1>Choosing a speech model</h1>
+<p>For low memory use, leave <strong>Small Q8</strong> selected and click <strong>Use this choice</strong>. If you already have a working model, the app may offer to keep it.</p></header>
+<aside>To change your choice at any time, open <strong>Step 2 → Transcript → Change…</strong>. You can also click <strong>Later</strong> in the first setup window and keep using the other tools.</aside>
+<h2>Let the app recommend a model</h2>
+<ol><li>Click <strong>Detect and recommend</strong> to let the app read the computer model, processor, graphics adapter and installed memory on this PC. The check runs locally, saves no hardware profile and runs no benchmarks.</li>
+<li>Review the selected model and graphics option. You can change either before confirming. If the check fails, your selection stays as it was.</li>
+<li>Confirm to download the chosen model if needed. After setup succeeds, the app remembers your choice. It asks again only if you reopen the chooser or defer the first setup.</li></ol>
+<h2>Compare the options</h2>
+<table><thead><tr><th>Model</th><th>Download</th><th>When to choose it</th></tr></thead>
+<tbody><tr><td><strong>Small Q8</strong><br>whisper.cpp</td><td>264 MB</td><td>Keep memory use low on older laptops or while running other programs. This is the default on a new installation.</td></tr>
+<tr><td><strong>Large v3 Turbo Q5</strong><br>whisper.cpp</td><td>574 MB</td><td>Give difficult speech more priority on a capable PC. Turbo uses more memory and may take longer on a CPU.</td></tr>
+<tr><td><strong>Turbo INT8</strong><br>Faster-Whisper</td><td>~1.62 GB</td><td>Under <strong>Other engine…</strong>. Uses INT8 on CPU. Optional NVIDIA processing requires compatible CUDA libraries. A private Python environment is extra.</td></tr></tbody></table>
+<p>Small and Turbo are different multilingual Whisper models. Q8 and Q5 describe how the weights are compressed. INT8 here describes how Faster-Whisper runs the model. The sizes above cover the model download only. Memory use also depends on processing buffers, the engine and shared graphics memory.</p>
+<p>The app favors Small on Iris Xe, on unfamiliar hardware or with less than 14 GB of reported memory. It favors Turbo on recognized newer graphics such as Intel Arc or NVIDIA RTX with enough memory. These are rules of thumb. Actual speed and accuracy depend on the hardware, drivers and recording.</p>
+<h2>Graphics and storage</h2>
+<p>Both whisper.cpp options use a Windows x64 CPU build and a speech filter, about 10 MB combined. <strong>Use graphics acceleration when available</strong> adds an optional 18 MB third-party Vulkan build from DomoticX. Clear the checkbox to use only the official CPU build. If graphics processing fails, the app retries the section on the CPU with the same model.</p>
+<p>Setup verifies the downloaded native files and keeps them in <code>_app/whisper-native</code>. Faster-Whisper uses <code>_app/speech-runtime</code> and <code>_app/speech-models</code>. To resume a failed download, open <strong>Advanced… → Retry speech setup</strong>. If Windows reports a missing VCRUNTIME, MSVCP or VCOMP library, install the Microsoft Visual C++ x64 Redistributable and retry.</p>
+<h2>Transcribe a recording</h2>
+<p>Select videos in Step 2, turn on <strong>Transcript</strong> and click <strong>Generate selected</strong>. For separate files or URLs, open <strong>Transcript sources &amp; results</strong>. Choose <strong>Captions first, then Whisper</strong> to prefer existing subtitles, <strong>Whisper from audio</strong> to recognize speech, or <strong>Captions only</strong> to avoid speech recognition.</p>
+<p>During local recognition the app decodes at most ten minutes of audio per section. Twelve seconds overlap so it can match dialogue at each join and keep timestamps relative to the original recording. Check joins if exact wording or timing matters.</p>
+<p><strong>Conservative speech detection</strong> helps avoid processing long silences. If a quiet voice gets missed, turn it off under <strong>Advanced…</strong> and transcribe again. You can also specify the language or enter names and terms to guide spelling. The app keeps the spoken language.</p>
+<p>Each video has a folder under <code>Transcripts</code>. Choose TXT for readable timed text, SRT or VTT for subtitles, and JSON for structured timing and source details. Use <strong>Recreate cached transcripts</strong> to force a fresh run.</p>
+<footer>Download sources &nbsp; <a href="https://github.com/ggml-org/whisper.cpp/releases/tag/b5907">CPU build</a> · <a href="https://github.com/DomoticX/whisper.cpp-windows-vulkan/releases/tag/v1.0">Vulkan build</a> · <a href="https://huggingface.co/ggerganov/whisper.cpp">Whisper weights</a> · <a href="https://huggingface.co/ggml-org/whisper-vad">Speech detection</a> · <a href="https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo">Faster-Whisper Turbo</a></footer>
+</body></html>

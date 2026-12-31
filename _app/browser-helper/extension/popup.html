@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VSC Autofill</title><link rel="stylesheet" href="popup.css"></head><body>
+<header><img src="icons/48.png" width="32" height="32" alt=""><h1>VSC Autofill</h1></header>
+<nav aria-label="Connector setup pages"><a id="open-chatgpt" href="https://chatgpt.com/plugins">ChatGPT setup</a><a id="open-claude" href="https://claude.ai/new?modal=add-custom-connector#customize/connectors">Claude setup</a></nav>
+<label for="route">Connection</label><select id="route"><option value="quick">Quick Tunnel</option><option value="stable">Cloudflare Stable</option></select>
+<div class="check"><input id="replace" type="checkbox"><label for="replace">Replace existing values</label></div>
+<div class="check"><input id="auto-pair" type="checkbox" checked><label for="auto-pair">Fill pairing code automatically</label></div>
+<button id="fill" class="primary">Fill this page</button><button id="check">Check connections</button>
+<div id="status" role="status" aria-live="polite">Opening setup…</div>
+<details id="reconnect-panel"><summary>Auto-reconnect · Quick Tunnel</summary>
+<p>After connecting once, enable each service. The helper may replace its old VSC connector and approve the new address automatically.</p>
+<div class="check"><input id="reconnect-chatgpt" type="checkbox"><label for="reconnect-chatgpt">ChatGPT</label></div>
+<div class="check"><input id="reconnect-claude" type="checkbox"><label for="reconnect-claude">Claude</label></div>
+<button id="reconnect-check">Check reconnection</button><p id="reconnect-status" role="status"></p>
+</details><details><summary>Help</summary><p>Keep VSC running. Fill, submit, then approve access.</p><p>Manual autofill needs only the current page. Auto-reconnect asks for provider-site and Quick Tunnel access, but operates only its own setup tabs.</p><p>After updating: reload this extension.</p></details>
+<script src="popup-reconnect.js"></script><script src="popup.js"></script></body></html>
