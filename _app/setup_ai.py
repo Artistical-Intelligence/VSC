@@ -1,6 +1,7 @@
 """Automatic setup invoked by the normal Video Screenshot Compiler launcher."""
 from __future__ import annotations
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -16,8 +17,9 @@ def run(emit=print):
     emit('Local MCP connection files prepared automatically.')
     try:
         from vsc_mcp.autofill import register_native_host
-        register_native_host()
-        emit('Connection autofill bridge prepared. Load the companion extension once from AI connection.')
+        if not os.getenv('VSC_PORTABLE'):
+            register_native_host()
+            emit('Connection autofill bridge prepared. Load the companion extension once from AI connection.')
     except Exception as exc:
         emit('Connection autofill setup needs attention: ' + str(exc))
     try:

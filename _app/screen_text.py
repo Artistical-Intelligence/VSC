@@ -21,6 +21,9 @@ import hashlib
 import json
 import math
 import os
+
+# Opt out before the reader or its subprocesses initialize ONNX Runtime.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 import queue
 import re
 import signal
@@ -546,6 +549,8 @@ def _calibration_image():
 class _Ocr:
     def __init__(self, threads: int, gpu: bool):
         import cv2
+        import onnxruntime as ort
+        ort.disable_telemetry_events()
         from rapidocr import RapidOCR
         from rapidocr.ch_ppocr_rec.typings import TextRecInput
         from rapidocr.utils.process_img import get_rotate_crop_image

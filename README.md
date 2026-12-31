@@ -4,12 +4,14 @@ Video Screenshot Compiler (VSC) is a Windows desktop app for capturing video fra
 
 ## Get started
 
-1. On 64-bit Windows, install [Python 3.12](https://www.python.org/downloads/windows/) with the Python launcher and Tcl/Tk.
-2. Choose **Code → Download ZIP** on GitHub and extract the entire archive to a writable folder.
-3. Double-click **Run Video Screenshot Compiler.bat**. Keep the `_app` folder next to it. The first launch needs an internet connection to install dependencies.
+1. Download the **VSC Windows x64 ZIP** under [Releases](../../releases/latest). The automatic GitHub source archives are for developers.
+2. Extract the entire ZIP to a writable folder. Keep the `_app` folder next to the launcher.
+3. Open **VSC** and double-click **Run Video Screenshot Compiler.bat**. The portable package includes Python, FFmpeg, FFprobe and the on-screen text reader. No separate installation is needed. Choose **Later** to start without downloading a speech model.
 4. Add a recording in **Step 1**. In **Step 2**, select **Screenshots**, **Transcript** or both, then click **Generate selected**.
 
-For an update, close VSC and copy the extracted files over your installation. Keep your existing settings and output folders.
+For an update, close VSC and extract the new release into a fresh folder. Keep your previous installation and output folders until you have moved the projects you need.
+
+For a source checkout, install 64-bit Python 3.12 with Tcl/Tk and put FFmpeg and FFprobe on PATH. The source launcher creates a private environment and downloads its dependencies.
 
 ## Local transcription
 

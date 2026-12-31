@@ -1,6 +1,15 @@
 Video Screenshot Compiler
 ========================
-Build: 2026.12.30.1 — optional hardware detection and low-memory transcription
+Build: 2026.12.31.1 — Windows x64 portable release
+
+Portable ZIP
+------------
+Extract the complete archive to a short, writable folder on a Windows x64 PC.
+Double-click Run Video Screenshot Compiler.bat inside VSC. Keep _app next to it.
+Python, Tcl/Tk, FFmpeg, FFprobe and the on-screen reader are included.
+Select Later to open without a speech download. Confirm a speech model when
+you want transcription. Downloads and online services require internet access.
+Use a fresh extracted copy when sharing. A used copy contains local settings.
 
 Navigation
 ----------
@@ -652,6 +661,9 @@ Screenshot progress
 
 Runtime
 -------
+The portable package includes its own tools. It skips the source launcher's
+dependency installation and daily update. Use a new release to update them.
+These setup notes describe the source distribution.
 - yt-dlp and FFmpeg support are kept in the program's private environment.
 - Pillow and fpdf2 (pictures and PDFs for Step 3) are installed there too, plus the
   optional uharfbuzz (correct Arabic, Hebrew, Indic and Thai text in the PDF). They

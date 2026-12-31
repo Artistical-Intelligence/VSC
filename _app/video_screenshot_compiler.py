@@ -47,7 +47,7 @@ import screen_text
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = Path(__file__).resolve().parent
-APP_BUILD = "2026.12.30.1"
+APP_BUILD = "2026.12.31.1"
 DEFAULT_OUTPUT = APP_ROOT / "Local output"
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts"}
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -300,6 +300,9 @@ def is_youtube_url(url: str) -> bool:
 
 
 def find_ffmpeg() -> str:
+    bundled = APP_DIR / "tools" / "ffmpeg.exe"
+    if os.name == "nt" and bundled.is_file():
+        return str(bundled)
     env_ff = os.environ.get("FFMPEG_EXE")
     if env_ff and Path(env_ff).is_file():
         return env_ff
@@ -320,6 +323,9 @@ def find_ffmpeg() -> str:
 
 
 def find_ffprobe(ffmpeg: str | None = None) -> str:
+    bundled = APP_DIR / "tools" / "ffprobe.exe"
+    if os.name == "nt" and bundled.is_file():
+        return str(bundled)
     env_fp = os.environ.get("FFPROBE_EXE")
     if env_fp and Path(env_fp).is_file():
         return env_fp
@@ -340,7 +346,7 @@ def find_ffprobe(ffmpeg: str | None = None) -> str:
 
 def ytdlp_cmd() -> list[str]:
     exe = APP_DIR / ".venv" / "Scripts" / "yt-dlp.exe"
-    if exe.is_file():
+    if exe.is_file() and not os.getenv("VSC_PORTABLE"):
         return [str(exe)]
     return [sys.executable, "-m", "yt_dlp"]
 
@@ -444,7 +450,7 @@ def ensure_find_libraries(emit=None) -> None:
         return
 
     def works() -> tuple[bool, str]:
-        result = run_capture([sys.executable, "-c", "import numpy, cv2, onnxruntime, rapidocr"])
+        result = run_capture([sys.executable, "-c", "import onnxruntime as ort; ort.disable_telemetry_events(); import numpy, cv2, rapidocr"])
         return result.returncode == 0, (result.stderr or result.stdout or "").strip()[-300:]
 
     def installed(name: str) -> bool:

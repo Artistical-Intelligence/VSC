@@ -170,7 +170,7 @@ def operation_lock(name, emit=lambda x: None, stop_event=None):
 
 def _environment():
     env = dict(os.environ)
-    env.update({'HF_HUB_DISABLE_TELEMETRY': '1', 'HF_HUB_DISABLE_SYMLINKS_WARNING': '1',
+    env.update({'ORT_DISABLE_TELEMETRY': '1', 'HF_HUB_DISABLE_TELEMETRY': '1', 'HF_HUB_DISABLE_SYMLINKS_WARNING': '1',
                 'PIP_DISABLE_PIP_VERSION_CHECK': '1', 'PYTHONUNBUFFERED': '1', 'PYTHONIOENCODING': 'utf-8',
                 'UV_PYTHON_INSTALL_DIR': str(APP_DIR / 'speech-python'),
                 'UV_CACHE_DIR': str(APP_DIR / 'speech-package-cache'),
