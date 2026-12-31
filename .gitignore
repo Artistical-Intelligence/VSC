@@ -33,3 +33,15 @@
 !/_app/browser-helper/extension/icons/16.png
 !/_app/browser-helper/extension/icons/48.png
 !/_app/browser-helper/extension/icons/128.png
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/portable.yml
+!/packaging/
+/packaging/*
+!/packaging/build.py
+!/packaging/smoke.py
+!/packaging/NOTES.md
+!/packaging/release.json
+!/packaging/inputs.json

@@ -1,0 +1,38 @@
+name: Portable Windows release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['packaging/release.json']
+permissions:
+  contents: write
+concurrency:
+  group: vsc-portable-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build from the reviewed manifest and verify every dependency
+        run: python packaging/build.py
+      - name: Test the extracted ZIP without system Python or system FFmpeg
+        run: python packaging/smoke.py
+      - name: Publish the verified Windows ZIP and its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (Get-Content -Raw packaging/release.json | ConvertFrom-Json).version
+          if ($version -notmatch '^\d{4}\.\d{2}\.\d{2}\.\d+$') { throw "Unexpected version" }
+          $tag = "v$version"
+          $zip = "dist/VSC-$version-Windows-x64.zip"
+          $actual = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ((Get-Content -Raw "$zip.sha256").Split(' ')[0] -ne $actual) { throw "Checksum changed" }
+          gh release create $tag $zip "$zip.sha256" --target $env:GITHUB_SHA --title "Video Screenshot Compiler $version for Windows x64" --notes-file packaging/NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw "Release failed" }
