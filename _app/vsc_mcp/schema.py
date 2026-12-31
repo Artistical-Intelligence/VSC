@@ -76,6 +76,30 @@ TOOLS.extend([
  tool('get_export_links','Refresh download links for an existing permitted export after expiration or a tunnel hostname change. Does not reacquire media. Call through the currently connected browser route to receive the current route HTTPS links.',
       {'export_id':{'type':'string','pattern':r'^e_[a-f0-9]{32}$'},'ttl_seconds':integer(60,3600,600)},['export_id']),
 ])
+for entry in TOOLS:
+    if entry['name'] in ('watch_video','get_video_frames','find_on_screen'):
+        fields=entry['inputSchema']['properties']
+        fields['downloader']={'type':'string','enum':['auto','aria2','omm'],'default':'auto',
+            'description':'For a new full YouTube file only. Auto learns from normal downloads. A named engine must succeed without fallback. Cache and segment requests keep their usual scope.'}
+        fields['connections']={**integer(1,16),
+            'description':'Optional connection limit for a full direct transfer. With auto, 1–8 selects OMM and 9–16 selects aria2. This is a configured limit, not a count of open sockets.'}
+        if entry['name']!='find_on_screen':
+            fields['fresh_download']={'type':'boolean','default':False,
+                'description':'Only for a user-requested fresh copy of a public YouTube video. Requires acquisition=full and a specific downloader. Transfers the complete file again even if cached. Leave false for ordinary work.'}
+
+
+def transfer_options(args):
+    opts={key:args[key] for key in ('downloader','connections','fresh_download') if key in args}
+    if opts.get('fresh_download') and (args.get('acquisition')!='full' or opts.get('downloader','auto')=='auto'):
+        raise ValueError('A fresh download requires full acquisition and a named downloader.')
+    if opts.get('downloader','auto')!='auto' or 'connections' in opts:
+        if args.get('acquisition')=='segments':
+            raise ValueError('Downloader controls apply only to full video downloads.')
+        if 'queries' in args and not args.get('build_index'):
+            raise ValueError('Search uses saved text. Downloader controls require build_index.')
+    return opts
+
+
 BY_NAME={t['name']:t for t in TOOLS}
 
 
@@ -99,6 +123,7 @@ def validate(value,schema,path='arguments'):
             if key not in value:raise ValueError(f'{path}.{key}: required')
         for key,val in value.items():
             if key in props:validate(val,props[key],path+'.'+key)
+        if 'downloader' in props:transfer_options(value)
     if typ=='array':
         if len(value)<schema.get('minItems',0) or len(value)>schema.get('maxItems',1000000):
             raise ValueError(f'{path}: invalid number of items')

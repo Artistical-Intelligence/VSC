@@ -1,6 +1,6 @@
 Video Screenshot Compiler
 ========================
-Build: 2026.12.31.2 — Windows x64 portable release
+Build: 2026.12.31.3 — Windows x64 portable release
 
 Portable ZIP
 ------------
@@ -235,16 +235,18 @@ Download
 - Download rows now change from Scanning to Downloading to Ready instead of
   remaining on Preparing. yt-dlp percentage, speed, and ETA are shown live when
   yt-dlp reports them.
-- YouTube now uses an automatic turbo path on Windows. The private runtime
-  installs the official aria2c 1.37.0 binary (SHA-256 verified) and lets yt-dlp
-  fetch an ordinary high-resolution YouTube HTTP video through as many as 16
-  ranged connections at once. This is most useful on fast internet connections
-  where one YouTube connection is the bottleneck.
-- DASH/HLS streams stay on yt-dlp's native downloader with up to 32 concurrent
-  fragments. If aria2c is unavailable or fails on a particular video, the app
-  automatically retries once using native yt-dlp plus 10 MB HTTP chunks.
-- aria2c's native percentage, speed, and ETA are parsed into the app so turbo
-  downloads continue to show live progress instead of appearing stuck.
+- VSC learns from ordinary direct YouTube downloads. By default it starts
+  with aria2 (up to 16 connections), then uses OMM (4 connections) for
+  another requested file of similar size. Only successful files count.
+  The app never downloads another copy just to measure speed.
+- VSC keeps the current choice until the other method's recent average is
+  over 15% faster. It checks the alternative again after 12 comparable jobs
+  or a major slowdown. A failed or stalled transfer can restart with the
+  other method, then the standard downloader. Stop cancels all retries.
+- Rates are stored locally in _app/transfer-rates.sqlite3 by size group
+  (under 32 MiB, 32 to under 128 MiB, 128 MiB and above, or unknown).
+  The file contains no video links or hardware IDs. A group resets after a
+  week without updates. DASH/HLS and partial requests keep their own paths.
 - Stop requests terminate an active download subprocess without waiting for its
   next progress update, and stop further download queue work.
 

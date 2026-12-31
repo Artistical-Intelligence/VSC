@@ -107,6 +107,48 @@ detail=core.probe_source_details(core.find_ffprobe(),Path('check.mp4'))
 assert detail['width']==320 and detail['height']==240
 subprocess.run([core.find_ffmpeg(),'-loglevel','error','-i','check.mp4','-frames:v','1','sample.png'],check=True)
 assert cv2.imread('sample.png').shape[:2] == (240,320)
+# Only generated local video bytes are used. No provider, sign-in or live link.
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import threading, re, hashlib
+from vsc_mcp.schema import BY_NAME, validate
+payload = Path('check.mp4').read_bytes()
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+    def do_GET(self):
+        m=re.fullmatch(r'bytes=([0-9]+)-([0-9]*)',self.headers.get('Range',''))
+        first=int(m[1]) if m else 0
+        last=int(m[2]) if m and m[2] else len(payload)-1
+        last=min(len(payload)-1,last)
+        self.send_response(206 if m else 200)
+        self.send_header('Content-Type','video/mp4')
+        self.send_header('Content-Length',str(last-first+1))
+        self.send_header('Accept-Ranges','bytes')
+        if m: self.send_header('Content-Range',f'bytes {first}-{last}/{len(payload)}')
+        self.end_headers()
+        self.wfile.write(payload[first:last+1])
+with ThreadingHTTPServer(('127.0.0.1',0),Fixture) as server:
+    thread=threading.Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    try:
+        url='https://www.youtube.com/watch?v=VSC_TEST_01'
+        fmt=dict(format_id='137',url=f'http://127.0.0.1:{server.server_port}/check.mp4',
+                 protocol='http',height=240,width=320,ext='mp4',vcodec='mp4v',acodec='none',filesize=len(payload))
+        info=dict(id='VSC_TEST_01',webpage_url=url,extractor='generic',extractor_key='Generic',title='Fixture',formats=[fmt])
+        folder=Path('transfer-check').resolve()
+        folder.mkdir()
+        for method in ('aria2','omm'):
+            args=dict(source=url,acquisition='full',downloader=method,connections=4,fresh_download=True)
+            validate(args,BY_NAME['watch_video']['inputSchema'])
+            result={}
+            output=core.download_best_video(url,folder,[],info=info,downloader=method,connections=4,transfer=result)
+            assert output.read_bytes()==payload and result['sha256']==hashlib.sha256(payload).hexdigest()
+            assert result['downloader']==method and result['configured_connections']==4 and not result['fallback']
+            assert not core.transfer_store().exists()
+            output.unlink()
+        print('Packaged transfer controls and content checks passed.',flush=True)
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
 window=core.App()
 window.update_idletasks()
 assert hasattr(window,'transcript_page') and hasattr(window,'mcp_page')
@@ -135,7 +177,7 @@ print('Navigation widths at minimum window size',sizes,flush=True)
 window.destroy()
 print('Windows app, private runtime, tools and screenshot passed',flush=True)
 """
-    subprocess.run([py,'-c',script],cwd=app,env=env,check=True,timeout=130)
+    subprocess.run([py,'-c',script],cwd=app,env=env,check=True,timeout=175)
     # Exercise restoration from a nearby release ZIP before the real first launch.
     tool = app/'tools'/'aria2c.exe'
     before = digest(tool)

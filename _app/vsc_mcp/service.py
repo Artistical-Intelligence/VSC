@@ -274,6 +274,8 @@ class Jobs:
         if field not in ('segments','matches','frames'):raise ValueError('Unknown result collection.')
         values=video.pop(field,[])
         if field=='matches':values=[v for v in values if authorized(v)]
+        if 'transfers' in video:
+            video['transfers']=[v for v in video['transfers'] if authorized(v)]
         if collection!='auto':
             for other in ('segments','matches','frames'):
                 if other!=field:

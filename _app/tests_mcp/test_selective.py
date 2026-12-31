@@ -309,3 +309,29 @@ def test_probe_is_reused_within_request(clip,monkeypatch):
     monkeypatch.setattr(ai_pack,'probe_video',probe)
     e=backend.Evidence();e.probe(clip);e.probe(clip)
     assert len(calls)==1
+
+
+def test_explicit_transfer_reuse_and_refresh(clip,monkeypatch):
+    import shutil
+    e,item,calls=remote_engine(clip,monkeypatch)
+    def download(url, folder, extra, **kw):
+        calls.append((kw['downloader'],kw['connections']))
+        kw['transfer'].clear()
+        kw['transfer'].update(downloader=kw['downloader'], configured_connections=kw['connections'])
+        path=folder/'source.mp4'
+        shutil.copyfile(clip,path)
+        return path
+    monkeypatch.setattr(backend.core,'download_best_video',download)
+    request=dict(source=item['id'],timestamps=[3],width=320,acquisition='full',downloader='omm',connections=4)
+    v=e.exact_frames(request)['videos'][0]
+    assert v['acquisition']['transfer']['downloader']=='omm'
+    again=e.exact_frames(request)['videos'][0]
+    assert again['acquisition']['method']=='cache' and calls==[('omm',4)]
+    v=e.watch(dict(source=item['id'],max_frames=2,width=320,acquisition='full',
+                   sampling='overview',downloader='aria2',connections=8,fresh_download=True))['videos'][0]
+    assert v['acquisition']['transfer']['configured_connections']==8
+    assert calls==[('omm',4),('aria2',8)]
+    e.settings['allow_url_downloads']=False
+    with pytest.raises(ValueError,match='disabled'):
+        e.exact_frames(dict(request,fresh_download=True))
+    assert len(calls)==2

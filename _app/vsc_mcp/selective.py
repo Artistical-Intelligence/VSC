@@ -131,6 +131,11 @@ def compatible_performance(fmt):
     """Read saved transfer rates from older versions for full downloads only."""
     try:
         import video_screenshot_compiler as core
+        state=core.policy.read(core.transfer_store(),fmt)
+        if state:
+            rate=state.get(core.policy.choose(state),{}).get('rate')
+            if rate and 0<float(rate)<1e11:
+                return {'full_bytes_per_second':float(rate),'source':'recent full transfers of similar size'}
         history=core.load_performance_history();profiles=history.get('download_profiles') or {}
         for key in core.download_profile_keys(fmt):
             row=profiles.get(key,{})
@@ -275,9 +280,10 @@ class Segments:
             except (OSError,ValueError,TypeError,KeyError): continue
         return values
 
-    def acquire(self,wanted,width,mode='auto',on_ready=None):
+    def acquire(self,wanted,width,mode='auto',on_ready=None,options=None):
         height_limit=int(self.engine.settings['download_height'])
-        cached=self.cached(width,height_limit);covered=[(a.start,a.end) for a in cached]
+        cached=[] if (options or {}).get('fresh_download') else self.cached(width,height_limit)
+        covered=[(a.start,a.end) for a in cached]
         limits={'max_bytes':self.engine.settings.get('max_auto_full_mb',512)*1024**2,
                 'max_seconds':self.engine.settings.get('max_auto_full_seconds',1800)}
         preliminary=choose_acquisition(wanted,covered,self.duration,mode,limits=limits)
@@ -294,7 +300,13 @@ class Segments:
         if not size and fmt and fmt.get('tbr'):size=float(fmt['tbr'])*1000*self.duration/8
         plan=choose_acquisition(wanted,covered,self.duration,mode,size,compatible_performance(fmt or {}),limits)
         if plan['method']=='full':
-            item,p=self.engine.local_media(item['id'],max_height=int(fmt['height']) if fmt else height_limit)
+            transfer={}
+            item,p=self.engine.local_media(item['id'],max_height=int(fmt['height']) if fmt else height_limit,
+                                           options=options,transfer=transfer)
+            if transfer.get('downloader')=='cache':
+                plan.update(method='cache', reason='Reused a saved full video.')
+            elif transfer:
+                plan['transfer']=transfer
             probe=self.engine.probe(p)
             full=MediaSlice(p,0,self.duration,0,int(probe.get('width') or 0),int(probe.get('height') or 0))
             if on_ready:on_ready([full])

@@ -23,6 +23,12 @@ For an update, close VSC and extract the new release into a fresh folder. Keep y
 
 For a source checkout, install 64-bit Python 3.12 with Tcl/Tk and put FFmpeg and FFprobe on PATH. The source launcher creates a private environment and downloads its dependencies.
 
+## Download choices
+
+For direct YouTube videos, VSC learns from completed downloads of similar size. It starts with aria2 at up to 16 connections and tries OMM at 4 on another requested video. A change of more than 15% in favor of the other method can switch the preference. A failed or stalled transfer can restart with another method. Moving downloads finish normally. No extra copies are fetched to measure speed.
+
+The desktop and local MCP service share anonymous size-group statistics in `_app/transfer-rates.sqlite3`. Manual choices do not change the averages. See the [MCP guide](_app/MCP_GUIDE.html) for downloader controls and results.
+
 ## Local transcription
 
 | Option | Model size | When to choose it |

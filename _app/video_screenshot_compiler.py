@@ -36,10 +36,11 @@ from zip_parts import (DEFAULT_SPLIT, SPLIT_UNITS, Entry as ZipEntry, limit_text
 
 import ai_pack
 import screen_text
+import download_policy as policy
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = Path(__file__).resolve().parent
-APP_BUILD = "2026.12.31.2"
+APP_BUILD = "2026.12.31.3"
 DEFAULT_OUTPUT = APP_ROOT / "Local output"
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts"}
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -77,12 +78,12 @@ def _stop_active_capture_processes() -> None:
 # normal yt-dlp progress/ETA reporting remains available to the UI.
 DOWNLOAD_CONCURRENT_FRAGMENTS = 32
 DOWNLOAD_HTTP_CHUNK_SIZE = "10M"
-ARIA2_CONNECTIONS = 16
+ARIA2_CONNECTIONS = policy.LIMITS[policy.ARIA]
 ARIA2_MIN_SPLIT_SIZE = "1M"
 ARIA2_DISK_CACHE = "64M"
 BATCH_SCAN_WORKERS = 4
-DOWNLOAD_METHOD_VSC = "vsc_aria2"
-DOWNLOAD_METHOD_OMM = "omm_style"
+DOWNLOAD_METHOD_VSC = policy.ARIA
+DOWNLOAD_METHOD_OMM = policy.OMM
 
 # Keep the program's private yt-dlp runtime deterministic. yt-dlp otherwise
 # imports every plugin found in user/system plugin folders, including stale
@@ -553,7 +554,7 @@ def locked_metadata(info: dict, fmt: dict) -> dict:
 
 
 def download_acceleration_args(url: str, force_native: bool = False, *, connection_count: int | None = None) -> list[str]:
-    """Return aggressive but reversible yt-dlp download acceleration settings.
+    """Return yt-dlp settings for the selected number of connections.
 
     YouTube's high-resolution VOD formats are often a single HTTPS object. In
     that case yt-dlp's ``--concurrent-fragments`` does not help because there are
@@ -575,7 +576,8 @@ def download_acceleration_args(url: str, force_native: bool = False, *, connecti
             f"-x {connections} -s {connections} "
             f"-k {ARIA2_MIN_SPLIT_SIZE} --file-allocation=none "
             f"--disk-cache={ARIA2_DISK_CACHE} --summary-interval=1 "
-            f"--show-console-readout=true --enable-color=false"
+            f"--show-console-readout=true --enable-color=false "
+            "--connect-timeout=15 --timeout=30 --max-tries=2 --retry-wait=2"
         )
         args += [
             "--downloader", aria2c,
@@ -658,6 +660,7 @@ def is_direct_http_format(fmt: dict) -> bool:
         url.startswith(("https://", "http://"))
         and protocol in {"", "http", "https"}
         and not fmt.get("fragments")
+        and not fmt.get("has_drm")
         and str(fmt.get("vcodec") or "none") != "none"
     )
 
@@ -692,7 +695,7 @@ def download_profile_keys(fmt: dict) -> list[str]:
     ]
 
 
-def selected_download_configuration(fmt: dict | None) -> tuple[str, int | None, str | None]:
+def _legacy_download_configuration(fmt: dict | None) -> tuple[str, int | None, str | None]:
     """Read the learned transport AND count, while accepting old method-only history."""
     if not fmt:
         return DOWNLOAD_METHOD_VSC, None, None
@@ -711,6 +714,26 @@ def selected_download_configuration(fmt: dict | None) -> tuple[str, int | None, 
     except Exception as exc:
         log(f"Warning: could not read learned download configuration: {exc}")
     return DOWNLOAD_METHOD_VSC, None, None
+
+
+def transfer_store():
+    return PERFORMANCE_FILE.with_name("transfer-rates.sqlite3")
+
+
+def selected_download_configuration(fmt: dict | None) -> tuple[str, int | None, str | None]:
+    """Select a starting transport for one real download. No extra transfers."""
+    if not fmt:
+        return DOWNLOAD_METHOD_VSC, None, None
+    state = policy.read(transfer_store(), fmt)
+    if state:
+        method = policy.choose(state)
+    else:
+        method, previous_count, _ = _legacy_download_configuration(fmt)
+        if previous_count and previous_count < policy.LIMITS[policy.ARIA]:
+            method = policy.OMM
+    if not find_aria2c():
+        method = policy.OMM
+    return method, policy.LIMITS[method], policy.bucket(fmt)
 
 
 def selected_download_method(fmt: dict | None) -> tuple[str, str | None]:
@@ -1417,7 +1440,7 @@ def _stop_process_tree(proc: subprocess.Popen) -> None:
             pass
 
 
-def _iter_process_lines(proc: subprocess.Popen, stop_event=None):
+def _iter_process_lines(proc: subprocess.Popen, stop_event=None, activity=None):
     """Read output without making Stop depend on the next line from the child."""
     events = queue.Queue()
 
@@ -1437,6 +1460,8 @@ def _iter_process_lines(proc: subprocess.Popen, stop_event=None):
         while True:
             if stop_event is not None and stop_event.is_set():
                 raise InterruptedError("Download stopped by user.")
+            if activity is not None:
+                activity.check()
             try:
                 kind, value = events.get(timeout=0.10)
             except queue.Empty:
@@ -1496,8 +1521,10 @@ def _run_direct_worker(payload: dict, work_dir: Path, *, progress_cb=None, stop_
             start_new_session=os.name != "nt",
         )
         try:
-            for line in _iter_process_lines(proc, stop_event):
+            activity = policy.Activity(work_dir)
+            for line in _iter_process_lines(proc, stop_event, activity):
                 if line.startswith("VSC_DIRECT_PROGRESS|"):
+                    activity.touch()
                     if progress_cb is not None:
                         try:
                             progress_cb(*json.loads(line.split("|", 1)[1]))
@@ -1592,7 +1619,8 @@ def _run_video_download_once(
             start_new_session=os.name != "nt",
         )
         printed_paths: list[str] = []
-        for line in _iter_process_lines(proc, stop_event):
+        activity = policy.Activity(video_root) if resolved_info is not None else None
+        for line in _iter_process_lines(proc, stop_event, activity):
             if stop_event is not None and stop_event.is_set():
                 _stop_process_tree(proc)
                 raise InterruptedError("Download stopped by user.")
@@ -1625,6 +1653,8 @@ def _run_video_download_once(
                 r"\((?P<pct>[0-9]+(?:\.[0-9]+)?)%\).*?\bDL:(?P<speed>[^\s\]]+)(?:.*?\bETA:(?P<eta>[^\s\]]+))?",
                 line, re.IGNORECASE,
             )
+            if activity and aria and re.match(r"[0-9.]*[1-9]", aria.group("speed")):
+                activity.touch()
             if aria and progress_cb is not None:
                 try:
                     progress_cb(float(aria.group("pct")), aria.group("eta") or "", aria.group("speed") or "")
@@ -1654,7 +1684,10 @@ def _run_video_download_once(
     if not candidates:
         raise RuntimeError("yt-dlp reported success, but no downloaded video file was found.")
     source = max(set(candidates), key=lambda p: p.stat().st_mtime)
-    wait_until_stable(source)
+    # A pinned direct download exits after the final rename. The caller checks
+    # the exact size and decodes a frame before moving it into the project.
+    if resolved_info is None:
+        wait_until_stable(source)
     return source
 
 
@@ -1669,73 +1702,151 @@ def download_best_video(
     stop_event=None,
     max_height: int = 0,
     file_stem: str = "source",
+    downloader: str = "auto",
+    connections: int | None = None,
+    transfer: dict | None = None,
 ) -> Path:
-    learned_fmt = normal_direct_format(info or {}, max_height) if is_youtube_url(url) else None
-    preferred_method, preferred_connections, profile_key = selected_download_configuration(learned_fmt)
+    """Use ordinary direct YouTube transfers to pick the next transport locally."""
+    manual = downloader != 'auto' or connections is not None
+    connections = validate_connection_count(connections)
+    if downloader not in ('auto', 'aria2', 'omm'):
+        raise ValueError("Choose auto, aria2 or omm.")
+    if manual and downloader == 'auto':
+        downloader = 'omm' if connections <= 8 else 'aria2'
+    if transfer is not None:
+        transfer.clear()
 
-    if preferred_method == DOWNLOAD_METHOD_OMM and learned_fmt is not None:
+    def check_stop():
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError("Download stopped by user.")
+
+    def notify(message):
+        log(message)
+        if progress_cb is not None:
+            progress_cb(0.0, "", message)
+
+    check_stop()
+    direct = normal_direct_format(info or {}, max_height) if is_youtube_url(url) else None
+    if not direct or not direct.get("format_id") or (info or {}).get('is_live') or (
+            int(direct.get('height') or 0) != best_available_height(info, max_height)):
+        if manual:
+            raise ValueError("The requested downloader needs a direct YouTube format at this resolution.")
+        if transfer is not None:
+            transfer.update(downloader='yt-dlp', configured_connections=None, fallback=False)
+        # Unresolved inputs, playlists, live streams and fragmented video keep
+        # the original yt-dlp path. Never compare segment jobs to full files.
         try:
-            direct_info = info or {}
-            direct_fmt = learned_fmt
-            # Signed googlevideo URLs can expire while a long earlier item is
-            # downloading. Re-resolve only when the scan is no longer fresh.
-            if not scanned_at or time.time() - float(scanned_at) > 300:
-                direct_info, refreshed_extra, _mode = resolve_metadata(url)
-                extra[:] = refreshed_extra
-                direct_fmt = normal_direct_format(direct_info, max_height)
-                if direct_fmt is None:
-                    raise RuntimeError("The refreshed YouTube metadata did not expose a direct video format")
-            ext = str(direct_fmt.get("ext") or "mp4").lower()
-            destination = video_root / f"{file_stem}.{ext}"
-            _remove_partial_sources(video_root, file_stem)
-            log(
-                "Using learned OMM-style direct downloader"
-                + (f" with {preferred_connections} configured connections" if preferred_connections else " (size-adaptive connections)")
-                + (f" ({profile_key})" if profile_key else "")
-                + "."
-            )
-            result = omm_style_download_isolated(
-                direct_info, direct_fmt, destination,
-                progress_cb=progress_cb, stop_event=stop_event,
-                connection_count=preferred_connections,
-            )
-            return Path(result["path"])
+            return _run_video_download_once(url, video_root, extra, force_native=False,
+                progress_cb=progress_cb, stop_event=stop_event, max_height=max_height, file_stem=file_stem)
         except InterruptedError:
             raise
-        except Exception as exc:
-            log(f"Learned OMM-style path failed ({exc}); falling back to VSC's yt-dlp/aria2 path.")
+        except Exception:
+            check_stop()
+            if not (is_youtube_url(url) and find_aria2c()):
+                raise
+            if transfer is not None:
+                transfer['fallback'] = True
+            return _run_video_download_once(url, video_root, extra, force_native=True,
+                progress_cb=progress_cb, stop_event=stop_event, max_height=max_height, file_stem=file_stem)
 
-    vsc_connections = preferred_connections if preferred_method == DOWNLOAD_METHOD_VSC else None
-    if profile_key and preferred_method == DOWNLOAD_METHOD_VSC:
-        log(f"Using learned VSC configuration: {vsc_connections or ARIA2_CONNECTIONS} configured connections ({profile_key}).")
-    use_aria2 = bool(is_youtube_url(url) and find_aria2c())
-    # Reuse metadata and the selected video-only representation across desktop
-    # and MCP callers. A stale URL is re-extracted on the bounded retry below.
-    pinned = None
-    if learned_fmt and scanned_at and time.time()-float(scanned_at)<300:
-        pinned=locked_metadata(info,learned_fmt)
-    try:
-        return _run_video_download_once(
-            url, video_root, extra, force_native=not use_aria2,
-            progress_cb=progress_cb, stop_event=stop_event,
-            connection_count=vsc_connections, max_height=max_height, file_stem=file_stem,
-            resolved_info=pinned,format_selector=str(learned_fmt["format_id"]) if pinned else "bestvideo/best",
-        )
-    except InterruptedError:
-        raise
-    except Exception as exc:
-        if not use_aria2 and pinned is None:
-            raise
-        log(f"Video transfer failed ({exc}); refreshing source details for one native retry.")
-        if progress_cb is not None:
+    if scanned_at is not None and time.time() - float(scanned_at) > 300:
+        # A queued URL may have expired. Resolve it once for both methods.
+        info, extra, _ = resolve_metadata(url, stop_event=stop_event)
+        direct = normal_direct_format(info, max_height)
+
+    methods = []
+    if (direct and direct.get('format_id') and '.' + str(direct.get('ext') or '').lower() in VIDEO_EXTS
+            and int(direct.get('height') or 0) == best_available_height(info, max_height)):
+        if manual:
+            first = policy.ARIA if downloader == 'aria2' else policy.OMM
+            if first == policy.ARIA and not find_aria2c():
+                raise ValueError("aria2 is unavailable. Choose auto or repair the installation.")
+            methods = [first]
+        else:
+            first, _, _ = selected_download_configuration(direct)
+            methods = [first, policy.other(first)] if find_aria2c() else [policy.OMM]
+    elif manual:
+        raise ValueError("No compatible direct format is available.")
+    failed = []
+    # Each method gets one attempt. A failed partial is never mistaken for a
+    # saved file. Cross-engine partial files are not interchangeable.
+    for method in (methods if manual else [*methods, None]):
+        check_stop()
+        label = policy.LABELS.get(method, "standard downloader")
+        if failed:
+            notify(f"Retrying with {label}…")
+        else:
+            log(f"Starting video transfer with {label}.")
+        count = connections or policy.LIMITS.get(method)
+        actual_count = count
+        with tempfile.TemporaryDirectory(dir=video_root, prefix=".vsc-") as tmp:
+            work = Path(tmp)
+            started = time.monotonic()
             try:
-                progress_cb(0.0, "retrying", "native fallback")
-            except Exception:
-                pass
-        return _run_video_download_once(
-            url, video_root, extra, force_native=True,
-            progress_cb=progress_cb, stop_event=stop_event, max_height=max_height, file_stem=file_stem,
-        )
+                if method == policy.OMM:
+                    candidate = work / ("source." + direct["ext"].lower())
+                    result = omm_style_download_isolated(
+                        info, direct, candidate, progress_cb=progress_cb, stop_event=stop_event,
+                        connection_count=count)
+                    actual_count = result.get("connections")
+                    measured = actual_count == count
+                    if manual and not measured:
+                        raise RuntimeError("This server cannot deliver the requested number of ranges.")
+                elif method == policy.ARIA:
+                    candidate = _run_video_download_once(
+                        url, work, extra, force_native=False, progress_cb=progress_cb,
+                        stop_event=stop_event, connection_count=count, max_height=max_height,
+                        format_selector=str(direct["format_id"]), resolved_info=locked_metadata(info, direct))
+                    measured = True
+                else:
+                    candidate = _run_video_download_once(
+                        url, work, extra, force_native=True, progress_cb=progress_cb,
+                        stop_event=stop_event, max_height=max_height)
+                    measured = False
+                seconds = max(0.001, time.monotonic() - started)
+                check_stop()
+                if candidate.resolve().parent != work.resolve() or candidate.suffix.lower() not in VIDEO_EXTS:
+                    raise RuntimeError("Unexpected download output.")
+                size = candidate.stat().st_size
+                expected = direct.get("filesize") if method else None
+                if expected and int(expected) != size:
+                    raise RuntimeError("The video did not match the advertised file size.")
+                if not inspect_video(find_ffmpeg(), candidate)[0]:
+                    raise RuntimeError("Could not decode the downloaded video.")
+            except InterruptedError:
+                raise
+            except (RuntimeError, TimeoutError) as error:
+                check_stop()
+                if method is None:
+                    raise
+                if manual:
+                    raise RuntimeError(f"{label} failed with {count} configured connections. No fallback was used.") from None
+                # Exception strings from network clients may contain signed URLs.
+                reason = "stalled" if isinstance(error, TimeoutError) else "failed validation or transfer"
+                log(f"{label} {reason}.")
+                failed.append(method)
+                continue
+            check_stop()
+            source = Path(video_root) / (file_stem + candidate.suffix)
+            candidate.replace(source)
+            if transfer is not None:
+                transfer.update(downloader=label.lower() if method else "yt-dlp",
+                                configured_connections=actual_count,
+                                fallback=bool(failed), failed_methods=[policy.LABELS[x].lower() for x in failed],
+                                file_bytes=size, elapsed_seconds=round(seconds, 4),
+                                mib_per_second=round(size / seconds / 1024**2, 3))
+                if method:
+                    transfer['format_id'] = str(direct['format_id'])
+                if manual:
+                    with source.open("rb") as completed:
+                        transfer["sha256"] = hashlib.file_digest(completed, "sha256").hexdigest()
+            if measured and not manual:
+                try:
+                    policy.record(transfer_store(), direct, method, size / seconds, failed)
+                except Exception as exc:
+                    log(f"Could not save local download speeds ({type(exc).__name__}).")
+            log(f"Downloaded with {label} at {human_rate(size / seconds)}.")
+            return source
 
 
 def capture_label(unit: str, value: float) -> str:
@@ -3681,7 +3792,7 @@ class App(tk.Tk):
         self.download_selected_btn.pack(side="left")
         self.download_all_btn = self.button(
             run, "Download All", lambda: self.start_download(True),
-            "Check the length and quality of every video in the list, then download them to the output folder. No selection is needed. Suitable saved copies are reused unless you request a fresh download.",
+            "Check every video, then save it in the output folder. No selection is needed. VSC reuses saved copies and automatically chooses a download method for new videos.",
         )
         self.download_all_btn.pack(side="left", padx=6)
         self.stop_download_btn = self.button(
@@ -7060,7 +7171,7 @@ class App(tk.Tk):
             if existing is not None:
                 log("Redownloading source video at user request.")
             source = download_best_video(
-                url, video_root, extra, info=info, scanned_at=(resolved or {}).get("scanned_at") if resolved else None,
+                url, video_root, extra, info=info, scanned_at=(resolved or {}).get("scanned_at") if resolved else time.time(),
                 progress_cb=progress_cb, stop_event=stop_event, max_height=max_height, file_stem=stem,
             )
             downloaded_now = True

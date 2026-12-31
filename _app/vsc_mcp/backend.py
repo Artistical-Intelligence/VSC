@@ -16,6 +16,7 @@ import threading
 import time
 from dataclasses import replace
 
+from .schema import transfer_options
 from .common import (APP_DIR, Catalog, atomic_json, config, fingerprint, public_error,
                      read_json, seconds, state_root)
 
@@ -383,9 +384,19 @@ class Evidence:
                             return item, p
         return item, None
 
-    def local_media(self, source, max_height=None):
+    def local_media(self, source, max_height=None, *, options=None, transfer=None):
+        ident=self.catalog.resolve(source)['id']
+        with media_lock('full:'+ident):
+            return self._full_media(ident,max_height,dict(options or {}),transfer)
+
+    def _full_media(self, source, max_height, options, transfer):
+        fresh=options.pop('fresh_download',False)
         item, existing = self.existing_media(self.catalog.resolve(source))
-        if existing is not None:
+        if fresh and (item.get('shared') or not core.is_youtube_url(item['source'])):
+            raise ValueError('Fresh downloads are limited to public YouTube sources outside shared folders.')
+        if transfer is not None:
+            transfer.update(downloader='cache',file_bytes=None,elapsed_seconds=None)
+        if existing is not None and not fresh:
             if max_height is None or item['source'].startswith('local:') or item.get('shared'):
                 return item, existing
             if int(self.probe(existing).get('height') or 0) >= max_height:
@@ -393,11 +404,11 @@ class Evidence:
         if not self.settings['allow_url_downloads']:
             raise ValueError('Remote video downloads are disabled by the owner.')
         self._check_quota()
-        item, info = self.inspect(source)
+        item, info = self.inspect(source,refresh=True) if fresh else self.inspect(source)
         folder = state_root() / 'media' / item['id'] / ('full-' + str(max_height or int(self.settings['download_height'])))
         folder.mkdir(parents=True, exist_ok=True)
         emit('Acquiring video for explicitly requested visual evidence')
-        p = core.download_best_video(item['source'], folder, [], info=info, scanned_at=time.time(),
+        p = core.download_best_video(item['source'], folder, [], info=info, scanned_at=time.time(), transfer=transfer, **options,
               max_height=int(max_height or self.settings['download_height']), file_stem=core.source_file_stem(item['title']),
               progress_cb=lambda *x: emit('Downloading video', progress=float(x[0] or 0)))
         self.probe(p)  # do not register incomplete or invalid output
@@ -426,9 +437,9 @@ class Evidence:
                  hashlib.sha256(f"public-visual-v2:{item['source']}:{duration:.6f}".encode()).hexdigest())
         return item, p, duration, token
 
-    def _assets(self, item, existing, duration, token, windows, width, mode, on_ready=None):
+    def _assets(self, item, existing, duration, token, windows, width, mode, on_ready=None, options=None):
         from .selective import MediaSlice, Segments, select_format
-        if existing is not None:
+        if existing is not None and not (options or {}).get("fresh_download"):
             probe = self.probe(existing)
             usable = int(probe.get('width') or 0) >= width or item.get('shared') or item['source'].startswith('local:')
             if not usable:
@@ -440,7 +451,7 @@ class Evidence:
                 if on_ready:on_ready(assets)
                 return assets, {
                     'method':'cache','reason':'Reusing the complete local source; no media download.'}
-        return Segments(self,item,duration,token).acquire(windows,width,mode,on_ready=on_ready)
+        return Segments(self,item,duration,token).acquire(windows,width,mode,on_ready=on_ready,options=options)
 
     def _cached_frame(self, item, token, at, width):
         with self.catalog.connect() as c:
@@ -517,6 +528,7 @@ class Evidence:
 
     def exact_frames(self,args):
         from .selective import request_windows
+        options=transfer_options(args)
         item,p,duration,token=self._visual_context(args['source'])
         times=sorted(set(round(seconds(t),6) for t in args['timestamps']))
         if any(t>=duration for t in times):raise ValueError('A timestamp is at or beyond the video duration.')
@@ -529,14 +541,14 @@ class Evidence:
             self.progress(f"{len(values)}/{len(times)} frames available",frames_ready=len(values),frames_total=len(times),
                           frames_generated=sum(not f['cached'] for f in frames),frames_reused=sum(f['cached'] for f in frames))
         for t in times:
-            frame=self._cached_frame(item,token,t,width)
+            frame=None if options.get('fresh_download') else self._cached_frame(item,token,t,width)
             if frame:found(frame)
         missing=[t for t in times if t not in values]
         if missing:
             def ready(assets):
                 selected=[t for t in times if t not in values and any(a.includes(t) for a in assets)]
                 if selected:self._render_frames(item,token,assets,selected,width,on_frame=found)
-            assets,plan=self._assets(item,p,duration,token,request_windows(missing,duration),width,args.get('acquisition','auto'),ready)
+            assets,plan=self._assets(item,p,duration,token,request_windows(missing,duration),width,args.get('acquisition','auto'),ready,options=options)
             ready(assets)
             if len(values)!=len(times):raise RuntimeError('Some requested frames are unavailable; completed frames remain accessible.')
         else:plan={'method':'cache','reason':'All requested frame images already exist; no media acquisition or decoding.'}
@@ -551,6 +563,7 @@ class Evidence:
 
     def watch(self,args):
         from .selective import merge_intervals, request_windows, scan_range
+        options=transfer_options(args)
         item,p,duration,token=self._visual_context(args['source'])
         if args.get('intervals'):
             if 'start' in args or 'end' in args: raise ValueError('Use intervals or start/end, not both.')
@@ -603,12 +616,12 @@ class Evidence:
             except (ValueError,TypeError,OverflowError):saved_times=None
         else:saved_times=None
         if saved_times:
-            result=self.exact_frames({'source':item['id'],'timestamps':saved_times,'width':width,'acquisition':mode,'_nested':True})['videos'][0]
+            result=self.exact_frames({'source':item['id'],'timestamps':saved_times,'width':width,'acquisition':mode,'_nested':True,**options})['videos'][0]
             frames,plan=result['frames'],result['acquisition']
             plan['reused_visual_selection']=True
             scan_note=saved_selection.get('note','Previously selected representative frames; not exhaustive coverage.')
         elif sampling=='overview':
-            result=self.exact_frames({'source':item['id'],'timestamps':times,'width':width,'acquisition':mode,'_nested':True})['videos'][0]
+            result=self.exact_frames({'source':item['id'],'timestamps':times,'width':width,'acquisition':mode,'_nested':True,**options})['videos'][0]
             frames,plan=result['frames'],result['acquisition']
             scan_note='Sparse overview samples; intervals between these samples were not systematically inspected.'
         else:
@@ -620,7 +633,7 @@ class Evidence:
             def ready(available):
                 requested=[t for t in mandatory if t not in early and any(a.includes(t) for a in available)]
                 if requested:self._render_frames(item,token,available,requested,width,on_frame=early_frame)
-            assets,plan=self._assets(item,p,duration,token,intervals,width,mode,ready)
+            assets,plan=self._assets(item,p,duration,token,intervals,width,mode,ready,options=options)
             detail={'efficient':'Light','balanced':'Standard','thorough':'Detailed'}[args.get('detail','balanced')]
             chosen=[]
             with tempfile.TemporaryDirectory(prefix='vsc-scene-scan-',dir=state_root()) as tmp:
@@ -677,11 +690,12 @@ class Evidence:
         if self.job_id:
             from .tasks import Tasks
             Tasks(self.catalog).materialize_frames(self.job_id,frames)
-        self.publish(item,frames=frames,status='completed',frames_total=len(frames),phase='finished',segments=value['segments'],transcript_status=value['transcript_status'])
+        self.publish(item,frames=frames,status='completed',acquisition=plan,frames_total=len(frames),phase='finished',segments=value['segments'],transcript_status=value['transcript_status'])
         return {'videos':[value]}
 
     def find(self,args):
         import screen_text
+        transfers=[]
         sources=args.get('sources',[])
         selected=[self.catalog.resolve(s) for s in sources]
         roots=[state_root()/'indexes'] + ([Path(r) for r in self.settings['output_roots']] if self.settings['share_output_library'] else [])
@@ -691,7 +705,9 @@ class Evidence:
                 raise ValueError('OCR dependencies are missing. Run the normal launcher to repair Search in Video.')
             videos=[]
             for item in selected:
-                item,p=self.local_media(item['id'])
+                detail={}
+                item,p=self.local_media(item['id'],options=transfer_options(args),transfer=detail)
+                transfers.append({'video_id':item['id'], **detail})
                 videos.append({'item_id':item['id'],'path':str(p),'title':item['title'],'url':item['source'] if item['source'].startswith('https:') else ''})
             run=screen_text.ReadRun(videos,roots[0],args.get('interval',1.0),self.ffmpeg(),core.find_ffprobe(self.ffmpeg()),
                  lambda k,v: emit(str(v) if k=='status' else 'Reading on-screen text'), threading.Event(),
@@ -719,7 +735,7 @@ class Evidence:
                 'query':hit.term,'score':hit.score,'url':ai_pack.time_link(item['source'],hit.time) if item['source'].startswith('https:') else None,
                 'note':'OCR match, not independently verified screen content.'})
         return {'videos':[{'matches':results,'indexed_videos':len(indexes),'total_matches':len(hits),'warnings':notes,
-                          'note':None if indexes else 'No shared OCR indexes found. Set build_index=true only when OCR is wanted.'}]}
+                          'transfers':transfers,'note':None if indexes else 'No shared OCR indexes found. Set build_index=true only when OCR is wanted.'}]}
 
 
 def run(operation,args):

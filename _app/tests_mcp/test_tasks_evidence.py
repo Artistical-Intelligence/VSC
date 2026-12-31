@@ -163,7 +163,7 @@ def test_completed_frame_visible_before_other_interval_finishes(clip,monkeypatch
     jobs=Jobs(Catalog());ident,op,folder=register_job(jobs)
     monkeypatch.setenv('VSC_JOB_ID',ident);monkeypatch.setenv('VSC_TASK_DIR',op['folder'])
     e=Evidence();item=e.catalog.share(clip);stages=[]
-    def assets(item,existing,duration,token,windows,width,mode,on_ready=None):
+    def assets(item,existing,duration,token,windows,width,mode,on_ready=None,options=None):
         early=MediaSlice(clip,0,4,0,320,180);later=MediaSlice(clip,7,12,0,320,180)
         on_ready([early])
         result=jobs.status({'job_id':ident,'collection':'frames'})
