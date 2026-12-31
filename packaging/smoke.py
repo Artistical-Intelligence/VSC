@@ -70,11 +70,15 @@ assert md.version('onnxruntime-directml') == '1.24.4'
 assert sys.version_info[:2] == (3,12)
 assert core.APP_BUILD == BUILD
 for exe in [core.find_ffmpeg(),core.find_ffprobe(),core.find_deno()]:
-    assert Path(exe).parent == Path.cwd()/'tools'
+    expected=Path.cwd()/'tools'/Path(exe).name
+    if not Path(exe).samefile(expected):
+        raise AssertionError('Not using the bundled tool: '+Path(exe).name)
+    print('Confirmed bundled',Path(exe).name,flush=True)
 ctypes.WinDLL(str(Path(sys.executable).parent/'Lib/site-packages/onnxruntime/capi/onnxruntime.dll'))
 subprocess.run([*core.ytdlp_cmd(),'--version'],check=True)
 subprocess.run([core.find_ffmpeg(),'-loglevel','error','-f','lavfi','-i','color=c=blue:s=320x240:d=1','-c:v','mpeg4','check.mp4'],check=True)
-assert core.probe_source_details(core.find_ffprobe(),Path('check.mp4'))
+detail=core.probe_source_details(core.find_ffprobe(),Path('check.mp4'))
+assert detail['width']==320 and detail['height']==240
 subprocess.run([core.find_ffmpeg(),'-loglevel','error','-i','check.mp4','-frames:v','1','sample.png'],check=True)
 assert cv2.imread('sample.png').shape[:2] == (240,320)
 window=core.App()
@@ -111,6 +115,8 @@ print('Windows app, private runtime, tools and screenshot passed',flush=True)
 
 
 if __name__ == '__main__':
+    if digest(Path(__file__)) != META['smoke_sha256']:
+        raise ValueError('Unexpected release test script')
     inspect_bundle()
     if os.name != 'nt':
         raise SystemExit('Windows required for launch checks')
