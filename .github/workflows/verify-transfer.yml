@@ -1,0 +1,88 @@
+name: Check large video transfers
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-transfer.yml']
+permissions: {}
+jobs:
+  check:
+    if: contains(github.event.head_commit.message, 'Check video-only transfers')
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Use the published Windows app and public Blender open films
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $asset = 'VSC-2026.12.31.2-Windows-x64.zip'
+          Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/v2026.12.31.2/$asset" -OutFile $asset
+          if ((Get-FileHash $asset).Hash -ne 'b72e833f6332f1b7a80b43c628260f6093fac429844efc0f10324c04056b44b0') { throw 'Unexpected build' }
+          tar -xf $asset
+          if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+          Set-Location VSC/_app
+          $env:VSC_PORTABLE='1'
+          $env:PATH="$PWD\python;$PWD\tools;$env:PATH"
+          @'
+          from pathlib import Path
+          import hashlib,json,subprocess,tempfile,time
+          import video_screenshot_compiler as v
+          def status(text):
+              text=str(text).lower()
+              for term in ('sign in','not a bot','http error 403','http 403','status=403','429','timed out','unavailable','no formats','no video','private video','blocked'):
+                  if term in text: return term
+              return 'no eligible response'
+          errors=[]
+          def report(line=''):
+              error=status(line)
+              if error!='no eligible response':errors.append(error)
+          v.log=report
+          v.wait_until_stable=lambda p:None
+          def compare(video, order):
+              url='https://www.youtube.com/watch?v='+video
+              cmd=v.ytdlp_cmd()+['--ignore-config','--no-playlist','--socket-timeout','15','--retries','1',
+                 '--extractor-retries','1','--js-runtimes','deno:'+v.find_deno(),'--skip-download','--dump-single-json',url]
+              result=subprocess.run(cmd,capture_output=True,timeout=150)
+              if result.returncode:
+                  print(video,'metadata unavailable:',status(result.stderr),flush=True)
+                  return
+              info=json.loads(result.stdout)
+              eligible=[f for f in info.get('formats',[]) if f.get('acodec')=='none' and
+                f.get('width')==1920 and v.is_direct_http_format(f) and f.get('ext') in ('webm','mp4') and
+                80000000 < (f.get('filesize') or 0) < 400000000]
+              if not eligible:
+                  print(video,'no suitable direct video-only stream',flush=True)
+                  return
+              fmt=max(eligible,key=lambda f:f['filesize'])
+              print(video,fmt['format_id'],fmt['filesize'],flush=True)
+              hashes=[]
+              for method, count in order:
+                  with tempfile.TemporaryDirectory() as tmp:
+                      root=Path(tmp)
+                      errors.clear()
+                      t=time.monotonic()
+                      try:
+                          if method=='aria2':
+                              assert v.find_aria2c()
+                              path=v._run_video_download_once(url, root, [],force_native=False,
+                                  format_selector=str(fmt['format_id']),connection_count=count,
+                                  resolved_info=v.locked_metadata(info,fmt))
+                          else:
+                              path=root/('source.'+fmt['ext'])
+                              stats=v.omm_style_download_isolated(info,fmt,path,connection_count=count)
+                              assert stats['connections']==count
+                          elapsed=time.monotonic()-t
+                          size=path.stat().st_size
+                          assert size==fmt['filesize'] and v.inspect_video(v.find_ffmpeg(),path)[0]
+                          with path.open('rb') as fp:
+                              hashes.append(hashlib.file_digest(fp,'sha256').hexdigest())
+                          print(video,method,count,size,round(elapsed,3),'s',round(size/elapsed/2**20,3),'MiB/s',flush=True)
+                      except Exception as e:
+                          print(video,method,count,'failed',type(e).__name__,errors[:2],status(e),flush=True)
+              print('Matched complete files:',len(hashes)==2 and hashes[0]==hashes[1],flush=True)
+          methods=[('aria2',16),('OMM',4)]
+          for video,order in [('aqz-KE-bpKQ',methods),('OHOpb2fS-cM',methods[::-1])]:
+              try:compare(video,order)
+              except Exception as e:print(video,type(e).__name__,status(e),flush=True)
+          '@ | Set-Content -Encoding utf8 check_transfer.py
+          & .\python\python.exe -u check_transfer.py
+          exit $LASTEXITCODE
