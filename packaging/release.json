@@ -1,6 +1,6 @@
 {
   "version": "2026.12.31.2",
-  "smoke_sha256": "efc146fcf5b401c392c4e007db9d2c94804e9b4cc04ca2df889a14b4ea77d52e",
+  "smoke_sha256": "321ea898ecf092b0a06c92166089b5328eeba5eb723c75ea894e4edd7e98bbab",
   "inputs_sha256": "1b256202609685fa048dd1aa4b3ed822a20068fe800158f108f6ee983cd71787",
   "source": {
     "README.txt": "e2aecc160c1148ee2f982c5ca3649a2046ce6b821ca43cb21bfde769b987b13f",
@@ -33,7 +33,7 @@
     "_app/transcript_gui.py": "6f8dadb8de04305f60465c015a4912bb87c4f054b0c79a884d2d094988f2a309",
     "_app/transcript_support.py": "8fc1d7b0f41720e24aa9c23ec0c06d45f21e682e02ee676b3c7a472aa9407b9a",
     "_app/update_runtime.py": "4c4191cf33884b1a50b64a471d6b9d980550c6a701cea966b52f5a976cb4771d",
-    "_app/video_screenshot_compiler.py": "031ae3f431db21a35739631cb031b57d7fb1422d7714ea6b9eb138c0e2d86406",
+    "_app/video_screenshot_compiler.py": "dfdf708c94559c41297a10f9991c04564006579224756d8d150e8680eef87fdf",
     "_app/vsc_autofill_host.py": "9e41bd118dabe89ad45307d92363f15f6edee12302d49fd2020eb82b1e3123f0",
     "_app/vsc_mcp/EVIDENCE_GUIDANCE.md": "f156e45d6d1462f1ffb241d6f3104782f4cbf8aef5392dc0f553135a496e91eb",
     "_app/vsc_mcp/__init__.py": "6932735c6347dcb39ee75d4a5800555f6294dfe1e5a31becd8c1796a5945aef6",
@@ -48,7 +48,7 @@
     "_app/vsc_mcp/deploy.py": "67abfe6dd3eb4548fec3ad4aca0621d0f7aa8be89e87d3b6239a04c48ae1edf9",
     "_app/vsc_mcp/diagnostics.py": "02f5c04a5a3a0062e8bf21408791bf61622c977aed30ca22ec681043cf5bf919",
     "_app/vsc_mcp/exports.py": "98033868539a353f3a0aa6561ae38010d08bbd87723084412cf15726e4165c48",
-    "_app/vsc_mcp/gui.py": "8532cc5173e114aa6089779c65cab66a0054837aa12de5a25ce3e4d43f1b87d5",
+    "_app/vsc_mcp/gui.py": "5d7e9b357424de10e91e49605b9983f5a8db9f6d29bf4bbca89a4735740a1803",
     "_app/vsc_mcp/local_connections.py": "7b679197bec4dd9340bd56e6e6a2c8aae4cb35d1e396799b56e8e95df446f978",
     "_app/vsc_mcp/native_speech.py": "c0e6a876c299fbd75f7d0df25645d5d49464a89d66ca85fe807d03c001065621",
     "_app/vsc_mcp/plugin_exports.py": "6042f1113521099dd32ea405e9c7f4a8941c2b984f876fab5d8a2aafdb95a190",
@@ -67,5 +67,5 @@
     "_app/web_bridge/worker.mjs": "a332f32ca3ba733615436dbbe6ee26e38394523680cd16394747ede2ba1f18b2",
     "_app/zip_parts.py": "4cbd779a9589aa15725a5b5c9cb6f7e9c6284883300d0ad9a2c3b0a647969dbb"
   },
-  "payload_sha256": "773077bb489caad8eaa77c708580bf050664a0fd6ec7095ea80919eaf2c1e7d1"
+  "payload_sha256": "b9b47e561469ba74ce5369e8968a4a45a5ebaf22e7bb8d2be4449e9d6ed4daa5"
 }

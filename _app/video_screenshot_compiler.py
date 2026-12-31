@@ -3447,28 +3447,26 @@ class App(tk.Tk):
         nav.pack(fill="x", padx=10, pady=(10, 0))
         self.navbar = nav
         # These are suggested stages. Local files and existing indexes can start at any task.
-        source = ttk.Frame(nav)
-        source.pack(side="left", anchor="n")
-        ttk.Label(source, text="1. Add videos").pack(anchor="w")
-        ttk.Label(nav, text="→").pack(side="left", padx=9, anchor="s", pady=4)
-        tasks = ttk.Frame(nav)
-        tasks.pack(side="left", anchor="n")
-        ttk.Label(tasks, text="2. Choose a task").pack(anchor="w")
-        choices = ttk.Frame(tasks)
-        choices.pack(anchor="w")
+        # Align both headings with their buttons and reserve a full column for each task.
+        for col in (0, 2, 3, 4):
+            nav.columnconfigure(col, pad=6)
+        nav.columnconfigure(5, weight=1)
+        ttk.Label(nav, text="1. Add videos").grid(row=0, column=0, sticky="w", pady=(0, 3))
+        ttk.Label(nav, text="→").grid(row=1, column=1, padx=(3, 10))
+        ttk.Label(nav, text="2. Choose a task").grid(row=0, column=2, columnspan=3, sticky="w", pady=(0, 3))
 
-        def destination(parent, title, number, tip):
-            button = ttk.Button(parent, text=title, command=lambda: self.show_step(number))
-            button.pack(side="left", padx=(0, 6))
+        def destination(column, title, number, tip):
+            button = ttk.Button(nav, text=title, command=lambda: self.show_step(number))
+            button.grid(row=1, column=column, sticky="ew", padx=(0, 4))
             return self.add_tooltip(button, tip)
 
-        self.step1_nav = destination(source, "Download", 1,
+        self.step1_nav = destination(0, "Download", 1,
             "Start here for links or playlists. Add them to the list, then choose Download All. You can also add files already on your computer.")
-        self.step2_nav = destination(choices, "Create Files", 2,
+        self.step2_nav = destination(2, "Create Files", 2,
             "Save screenshots, a written transcript of what people say, or both. You can load a local video here.")
-        self.step3_nav = destination(choices, "Prepare for AI", 3,
+        self.step3_nav = destination(3, "Prepare for AI", 3,
             "Make a pack of images and text for an AI assistant. Use Jobs to check progress and Shared media to control access.")
-        self.step4_nav = destination(choices, "Search in Video", 4,
+        self.step4_nav = destination(4, "Search in Video", 4,
             "Find words visible in the picture and save screenshots of the matches. For spoken words, use Create Files → Transcript.")
 
         # Keep the notebook for page management. The buttons above switch pages.

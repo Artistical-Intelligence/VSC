@@ -30,7 +30,7 @@ class ConnectionPage:
         self.pair=tk.StringVar(value='');self.endpoint=tk.StringVar(value=(config()['worker_url']+'/mcp') if config()['worker_url'] else '')
         strip=app.navbar; self.strip=strip
         setup=ttk.Button(strip,text='AI connection setup',command=self.show)
-        setup.pack(side='right',anchor='s',padx=(6,0))
+        setup.grid(row=1,column=6,sticky='e',padx=(6,0))
         app.add_tooltip(setup, 'Optional. Connect an assistant to VSC and review its permissions. You can make files and search videos without connecting an account.')
         holder=ttk.Frame(app.notebook);app.notebook.add(holder,text='AI connection setup')
         self.holder=holder

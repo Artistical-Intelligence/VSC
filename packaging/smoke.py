@@ -86,7 +86,11 @@ subprocess.run([core.find_ffmpeg(),'-loglevel','error','-f','lavfi','-i','anulls
 subprocess.run([exe,'-m',model,'-f','quiet.wav','-l','en','-ng','-t','2','-oj','-of','quiet'],
                check=True,timeout=70)
 assert (root/'quiet.json').is_file()
-print('Bundled CPU model opened and processed local audio without setup downloads.',flush=True)
+from vsc_mcp.speech_chunks import recognize_cpp
+segments,_,_=recognize_cpp(dict(cpu_cli=str(exe), model_path=str(model), vad_path=str(vad)),
+                           root/'quiet.wav', 'en', False, 2)
+assert not segments, 'The default speech filter should leave silence empty'
+print('Bundled CPU model processed local audio and the default filter suppressed silence.',flush=True)
 assert md.version('rapidocr') == '3.10.0'
 assert md.version('onnxruntime-directml') == '1.24.4'
 assert sys.version_info[:2] == (3,12)
@@ -109,12 +113,25 @@ assert hasattr(window,'transcript_page') and hasattr(window,'mcp_page')
 assert [b.cget('text') for b in (window.step1_nav,window.step2_nav,window.step3_nav,window.step4_nav)] == [
     'Download','Create Files','Prepare for AI','Search in Video']
 assert window.download_all_btn.cget('text') == 'Download All'
+import time
 window.geometry('840x620')
+window.update()
+buttons = [window.step1_nav, window.step2_nav, window.step3_nav, window.step4_nav]
 for number in (4,2,3,1):
-    window.show_step(number)
-    window.update_idletasks()
+    buttons[number-1].invoke()
+    # Win32 delivers window geometry and mapping through the normal event queue.
+    deadline = time.monotonic() + 3
+    while True:
+        window.update()
+        sizes = [(b.winfo_x(), b.winfo_width(), b.winfo_reqwidth()) for b in buttons]
+        if all(b.winfo_ismapped() and w >= req and x+w <= window.navbar.winfo_width()
+               for b,(x,w,req) in zip(buttons,sizes)):
+            break
+        if time.monotonic() >= deadline:
+            raise AssertionError(('Navigation clipped', window.winfo_geometry(), window.navbar.winfo_geometry(), sizes))
+        time.sleep(0.05)
     assert window.notebook.index('current') == number-1
-    assert window.step4_nav.winfo_width() >= window.step4_nav.winfo_reqwidth()
+print('Navigation widths at minimum window size',sizes,flush=True)
 window.destroy()
 print('Windows app, private runtime, tools and screenshot passed',flush=True)
 """
