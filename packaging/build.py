@@ -21,7 +21,7 @@ VERSION = META['version']
 if not re.fullmatch(r'\d{4}\.\d{2}\.\d{2}\.\d+', VERSION):
     raise ValueError('Bad release name')
 TARGET = DIST / f'VSC-{VERSION}-Windows-x64.zip'
-ALLOWED_HOSTS = {'files.pythonhosted.org', 'github.com', 'raw.githubusercontent.com'}
+ALLOWED_HOSTS = {'files.pythonhosted.org', 'github.com', 'raw.githubusercontent.com', 'huggingface.co'}
 PY = '_app/python/'
 LIB = PY + 'Lib/site-packages/'
 
@@ -80,14 +80,19 @@ def package():
     hashes = hashlib.sha256()
     partial = TARGET.with_suffix('.partial')
     with zipfile.ZipFile(partial,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as bundle:
-        def put(path, data):
+        repair_files = {}
+
+        def put(path, data, package='app', member=''):
             safe(path)
             if '__pycache__' in path.split('/') or path.endswith(('.pyc','.pyo','.pdb')):
                 return
             if path.casefold() in seen:
                 raise ValueError('Duplicate in distribution '+path)
             seen.add(path.casefold())
-            hashes.update(path.encode('utf8')+b'\0'+hashlib.sha256(data).digest())
+            value = hashlib.sha256(data)
+            hashes.update(path.encode('utf8')+b'\0'+value.digest())
+            if path.startswith('_app/') and not path.startswith('_app/notices/'):
+                repair_files[path] = [package, member, len(data), value.hexdigest()]
             z = zipfile.ZipInfo('VSC/'+path, (2026,12,31,0,0,0))
             z.create_system = 3
             z.external_attr = 0o100644 << 16
@@ -104,10 +109,14 @@ def package():
             'Video Screenshot Compiler '+VERSION+' for Windows x64\r\n\r\n'
             'Extract the entire ZIP first. Open the VSC folder and double-click\r\n'
             'Run Video Screenshot Compiler.bat. Keep the _app folder next to it.\r\n'
-            'Python, video tools and screen text reading are included.\r\n\r\n'
-            'Choose Later to skip transcription setup. The selected speech model\r\n'
-            'downloads when you confirm your choice. Online video downloads and\r\n'
-            'external connections also require internet access.\r\n\r\n'
+            'Python, video tools, screen text reading and Small Q8 speech recognition\r\n'
+            'are included. Keep Small Q8 selected and click Use this choice to work\r\n'
+            'offline, or select Later. Larger models and graphics support are optional.\r\n\r\n'
+            '1. In Download, add a video link and click Download All, or load a file.\r\n'
+            '2. Choose Create Files, Prepare for AI or Search in Video. You can also\r\n'
+            '   open a local file directly in Create Files or Search in Video.\r\n\r\n'
+            'Keep the ZIP nearby for offline repair. Missing dependencies can also\r\n'
+            'be restored online. Online videos and external services need internet.\r\n\r\n'
             'Keep your working folder private and share only the original ZIP.\r\n'
             'See README.txt for full instructions.\r\n').encode('utf8'))
         put('_app/notices/dependencies.json',(PACK/'inputs.json').read_bytes())
@@ -121,13 +130,23 @@ def package():
             'aria2 source, libraries and build instructions are listed in the aria2 folder.\n'
             'https://github.com/aria2/aria2/releases/tag/release-1.37.0\n'
             'https://github.com/denoland/deno/tree/v2.9.10\n').encode())
-        for file in files:
+        speech = '_app/whisper-native/'
+        cpu = speech + 'cpu-b5907/'
+        for item, file in zip(inputs, files, strict=True):
+            if file.name.endswith('-LICENSE.txt'):
+                put('_app/notices/speech/' + file.name, file.read_bytes())
+                continue
+            if file.name in ('ggml-small-q8_0.bin', 'ggml-silero-v6.2.0.bin'):
+                put(speech + file.name, file.read_bytes(), file.name)
+                continue
+            if file.name == 'whisper-bin-x64.zip':
+                put(cpu + '.complete', item['sha256'].encode('ascii'), 'marker', item['sha256'])
             if file.name.endswith('.tar.gz'):
                 with tarfile.open(file,'r|gz') as tar:
                     for member in tar:
                         if not member.isfile() or not member.name.startswith('python/'):
                             raise ValueError(member.name)
-                        put('_app/'+member.name,tar.extractfile(member).read())
+                        put('_app/'+member.name,tar.extractfile(member).read(),file.name,member.name)
                 continue
             if file.name=='deno-LICENSE.md':
                 put('_app/notices/deno/LICENSE.md',file.read_bytes())
@@ -146,6 +165,10 @@ def package():
                             raise ValueError('Unknown wheel layout '+name)
                         else:
                             target = LIB+name
+                    elif file.name == 'whisper-bin-x64.zip':
+                        if leaf not in ('whisper-cli.exe', 'whisper.dll') and not (leaf.startswith('ggml') and leaf.endswith('.dll')):
+                            continue
+                        target = cpu + leaf
                     elif leaf in ('ffmpeg.exe','ffprobe.exe','aria2c.exe','deno.exe'):
                         target = '_app/tools/'+leaf
                     elif file.name.startswith('ffmpeg-') and leaf in ('README.txt','LICENSE'):
@@ -154,7 +177,9 @@ def package():
                         target = '_app/notices/aria2/'+leaf
                     else:
                         continue
-                    put(target,archive.read(info))
+                    put(target,archive.read(info),file.name,name)
+        plan = dict(archive=TARGET.name, files=repair_files)
+        put('_app/notices/portable-files.json', json.dumps(plan, sort_keys=True, separators=(',', ':')).encode())
     fingerprint = hashes.hexdigest()
     print('Files:',len(seen),'Payload SHA256:',fingerprint,flush=True)
     if META.get('payload_sha256') != fingerprint:

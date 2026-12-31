@@ -48,32 +48,40 @@ class TranscriptPage:
         self.options.grid(row=0,column=0,sticky='ew');self.options.columnconfigure(1,weight=1)
         line=ttk.Frame(self.options);line.grid(row=0,column=0,columnspan=2,sticky='ew')
         ttk.Label(line,text='Source').pack(side='left')
-        ttk.Combobox(line,textvariable=self.mode,values=support.MODES,state='readonly',width=28).pack(side='left',padx=(6,16))
+        app.add_tooltip(ttk.Combobox(line,textvariable=self.mode,values=support.MODES,state='readonly',width=28),
+            'Choose where the words come from. Captions first uses existing subtitles when available. Whisper listens to the audio on this computer.').pack(side='left',padx=(6,16))
         ttk.Label(line,textvariable=self.selection).pack(side='left',padx=4)
-        ttk.Button(line,text='Change…',command=self.choose_model).pack(side='left')
-        ttk.Button(line,text='Advanced…',command=self.toggle_advanced).pack(side='right')
+        app.add_tooltip(ttk.Button(line,text='Change…',command=self.choose_model),
+            'Choose a speech model or ask VSC to recommend one. Small Q8 is included in the Windows ZIP.').pack(side='left')
+        app.add_tooltip(ttk.Button(line,text='Advanced…',command=self.toggle_advanced),
+            'Set the language, add names, choose file types or change where transcripts are saved.').pack(side='right')
         self.advanced=ttk.Frame(self.options);self.advanced.grid(row=1,column=0,columnspan=2,sticky='ew',pady=5)
         self.advanced.columnconfigure(1,weight=1)
         ttk.Label(self.advanced,textvariable=self.model_hint,wraplength=760).grid(row=0,column=0,columnspan=3,sticky='w')
         ttk.Label(self.advanced,text='Language').grid(row=1,column=0,sticky='w',pady=4)
-        ttk.Combobox(self.advanced,textvariable=self.language,values=['auto','en','es','fr','de','it','pt','ja','ko','zh','ar'],width=14).grid(row=1,column=1,sticky='w',padx=8)
+        app.add_tooltip(ttk.Combobox(self.advanced,textvariable=self.language,values=['auto','en','es','fr','de','it','pt','ja','ko','zh','ar'],width=14),
+            'Leave this on auto to detect the spoken language. Choose a language if detection gets it wrong.').grid(row=1,column=1,sticky='w',padx=8)
         ttk.Button(self.advanced,text='Compare models',command=self.open_models).grid(row=1,column=2)
         ttk.Label(self.advanced,text='Names / terms').grid(row=2,column=0,sticky='w')
-        ttk.Entry(self.advanced,textvariable=self.prompt).grid(row=2,column=1,columnspan=2,sticky='ew',padx=8)
+        app.add_tooltip(ttk.Entry(self.advanced,textvariable=self.prompt),
+            'Type names or unusual words you expect to hear, separated by commas. This can help with spelling.').grid(row=2,column=1,columnspan=2,sticky='ew',padx=8)
         ttk.Label(self.advanced,text='Output folder').grid(row=3,column=0,sticky='w',pady=5)
         ttk.Entry(self.advanced,textvariable=self.output).grid(row=3,column=1,sticky='ew',padx=8)
         ttk.Button(self.advanced,text='Browse…',command=self.browse).grid(row=3,column=2)
         fmt=ttk.Frame(self.advanced);fmt.grid(row=4,column=0,columnspan=3,sticky='w')
         for kind,var in self.formats.items():ttk.Checkbutton(fmt,text=kind.upper(),variable=var).pack(side='left',padx=(0,8))
-        ttk.Checkbutton(fmt,text='Recreate cached transcripts',variable=self.refresh).pack(side='left',padx=8)
+        app.add_tooltip(ttk.Checkbutton(fmt,text='Recreate cached transcripts',variable=self.refresh),
+            'Make a new transcript even if a saved one exists. Leave this off to reuse earlier work.').pack(side='left',padx=8)
         ttk.Button(self.advanced,text='Retry speech setup',command=self.prepare_speech).grid(row=5,column=0,sticky='w',pady=5)
         self.filter_button=ttk.Checkbutton(self.advanced,text='Conservative speech detection (uncheck to process all audio)',
             variable=self.detect_speech,command=self.change_filter)
+        app.add_tooltip(self.filter_button, 'Skip sections that sound silent to save time. If quiet speech is missing, turn this off and select Recreate cached transcripts.')
         self.filter_button.grid(row=6,column=0,columnspan=3,sticky='w')
         self.advanced.grid_remove()
         ttk.Label(self.options,textvariable=self.setup_status,wraplength=780).grid(row=2,column=0,columnspan=2,sticky='w',pady=3)
         self.options.grid_remove()
-        ttk.Button(root,text='Transcript sources & results…',command=self.toggle_queue).grid(row=1,column=0,sticky='w',pady=5)
+        app.add_tooltip(ttk.Button(root,text='Transcript sources & results…',command=self.toggle_queue),
+            'Add audio or video just for transcription, then preview or copy finished transcripts.').grid(row=1,column=0,sticky='w',pady=5)
         self.queue_panel=ttk.LabelFrame(root,text='Transcript sources and results',padding=8)
         self.queue_panel.grid(row=2,column=0,sticky='ew');self.queue_panel.columnconfigure(0,weight=1)
         add=ttk.Frame(self.queue_panel);add.grid(row=0,column=0,sticky='w')

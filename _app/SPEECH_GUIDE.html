@@ -14,26 +14,26 @@ table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--li
 td:nth-child(2){white-space:nowrap}li+li{margin-top:.6em}code{overflow-wrap:anywhere}footer{border-top:1px solid var(--line);margin-top:2em;padding-top:1em;font-size:.9em}
 @media(max-width:550px){body{margin:1.6rem auto}table{font-size:.88em}}
 </style></head><body>
-<header><small>Video Screenshot Compiler &nbsp; / &nbsp; Step 2</small>
+<header><small>Video Screenshot Compiler &nbsp; / &nbsp; Create Files</small>
 <h1>Choosing a speech model</h1>
-<p>For low memory use, leave <strong>Small Q8</strong> selected and click <strong>Use this choice</strong>. If you already have a working model, the app may offer to keep it.</p></header>
-<aside>To change your choice at any time, open <strong>Step 2 → Transcript → Change…</strong>. You can also click <strong>Later</strong> in the first setup window and keep using the other tools.</aside>
+<p>The Windows ZIP includes the CPU engine, speech filter and Small Q8 model. For low memory use, leave <strong>Small Q8</strong> selected and click <strong>Use this choice</strong>. If you already have a working model, the app may offer to keep it.</p></header>
+<aside>To change your choice at any time, open <strong>Create Files → Transcript → Change…</strong>. You can also click <strong>Later</strong> in the first setup window and keep using the other tools.</aside>
 <h2>Let the app recommend a model</h2>
 <ol><li>Click <strong>Detect and recommend</strong> to let the app read the computer model, processor, graphics adapter and installed memory on this PC. The check runs locally, saves no hardware profile and runs no benchmarks.</li>
 <li>Review the selected model and graphics option. You can change either before confirming. If the check fails, your selection stays as it was.</li>
 <li>Confirm to download the chosen model if needed. After setup succeeds, the app remembers your choice. It asks again only if you reopen the chooser or defer the first setup.</li></ol>
 <h2>Compare the options</h2>
 <table><thead><tr><th>Model</th><th>Download</th><th>When to choose it</th></tr></thead>
-<tbody><tr><td><strong>Small Q8</strong><br>whisper.cpp</td><td>264 MB</td><td>Keep memory use low on older laptops or while running other programs. This is the default on a new installation.</td></tr>
+<tbody><tr><td><strong>Small Q8</strong><br>whisper.cpp</td><td>264 MB, included</td><td>Keep memory use low on older laptops or while running other programs. This is the default on a new installation.</td></tr>
 <tr><td><strong>Large v3 Turbo Q5</strong><br>whisper.cpp</td><td>574 MB</td><td>Give difficult speech more priority on a capable PC. Turbo uses more memory and may take longer on a CPU.</td></tr>
 <tr><td><strong>Turbo INT8</strong><br>Faster-Whisper</td><td>~1.62 GB</td><td>Under <strong>Other engine…</strong>. Uses INT8 on CPU. Optional NVIDIA processing requires compatible CUDA libraries. A private Python environment is extra.</td></tr></tbody></table>
-<p>Small and Turbo are different multilingual Whisper models. Q8 and Q5 describe how the weights are compressed. INT8 here describes how Faster-Whisper runs the model. The sizes above cover the model download only. Memory use also depends on processing buffers, the engine and shared graphics memory.</p>
+<p>Small and Turbo are different multilingual Whisper models. Q8 and Q5 describe how the weights are compressed. INT8 here describes how Faster-Whisper runs the model. The sizes above cover model files only. Memory use also depends on processing buffers, the engine and shared graphics memory.</p>
 <p>The app favors Small on Iris Xe, on unfamiliar hardware or with less than 14 GB of reported memory. It favors Turbo on recognized newer graphics such as Intel Arc or NVIDIA RTX with enough memory. These are rules of thumb. Actual speed and accuracy depend on the hardware, drivers and recording.</p>
 <h2>Graphics and storage</h2>
 <p>Both whisper.cpp options use a Windows x64 CPU build and a speech filter, about 10 MB combined. <strong>Use graphics acceleration when available</strong> adds an optional 18 MB third-party Vulkan build from DomoticX. Clear the checkbox to use only the official CPU build. If graphics processing fails, the app retries the section on the CPU with the same model.</p>
 <p>Setup verifies the downloaded native files and keeps them in <code>_app/whisper-native</code>. Faster-Whisper uses <code>_app/speech-runtime</code> and <code>_app/speech-models</code>. To resume a failed download, open <strong>Advanced… → Retry speech setup</strong>. If Windows reports a missing VCRUNTIME, MSVCP or VCOMP library, install the Microsoft Visual C++ x64 Redistributable and retry.</p>
 <h2>Transcribe a recording</h2>
-<p>Select videos in Step 2, turn on <strong>Transcript</strong> and click <strong>Generate selected</strong>. For separate files or URLs, open <strong>Transcript sources &amp; results</strong>. Choose <strong>Captions first, then Whisper</strong> to prefer existing subtitles, <strong>Whisper from audio</strong> to recognize speech, or <strong>Captions only</strong> to avoid speech recognition.</p>
+<p>Select videos in Create Files, turn on <strong>Transcript</strong> and click <strong>Generate selected</strong>. For separate files or URLs, open <strong>Transcript sources &amp; results</strong>. Choose <strong>Captions first, then Whisper</strong> to prefer existing subtitles, <strong>Whisper from audio</strong> to recognize speech, or <strong>Captions only</strong> to avoid speech recognition.</p>
 <p>During local recognition the app decodes at most ten minutes of audio per section. Twelve seconds overlap so it can match dialogue at each join and keep timestamps relative to the original recording. Check joins if exact wording or timing matters.</p>
 <p><strong>Conservative speech detection</strong> helps avoid processing long silences. If a quiet voice gets missed, turn it off under <strong>Advanced…</strong> and transcribe again. You can also specify the language or enter names and terms to guide spelling. The app keeps the spoken language.</p>
 <p>Each video has a folder under <code>Transcripts</code>. Choose TXT for readable timed text, SRT or VTT for subtitles, and JSON for structured timing and source details. Use <strong>Recreate cached transcripts</strong> to force a fresh run.</p>

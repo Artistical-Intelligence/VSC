@@ -79,7 +79,7 @@ def choose(parent,prefs,installed):
     events=Queue()
 
     ttk.Label(box,text='Choose a transcription model',font=('Segoe UI',15,'bold')).pack(anchor='w')
-    ttk.Label(box,text='Small Q8 is the default. You can change your choice in Step 2.',wraplength=500).pack(anchor='w',pady=(3,12))
+    ttk.Label(box,text='Small Q8 is the default. You can change your choice in Create Files.',wraplength=500).pack(anchor='w',pady=(3,12))
     panel=ttk.LabelFrame(box,text='Optional recommendation',padding=10)
     panel.pack(fill='x')
     ttk.Label(panel,text='May we check this PC’s model, processor, graphics and RAM? The check runs locally, saves no hardware details and runs no benchmarks.',wraplength=470).pack(anchor='w')
@@ -99,9 +99,12 @@ def choose(parent,prefs,installed):
             vbox.pack(anchor='w',fill='x')
         elif m==FASTER:
             advanced.pack(anchor='w')
-        state='Already installed' if installed(m) else MODELS[m]['size']+' model download'
+        ready=installed(m)
+        state='Ready on this computer' if ready else MODELS[m]['size']+' model download'
         if m in (DEFAULT_MODEL,TURBO):
-            state += '  ·  CPU runtime and speech filter up to 11 MB'
+            if not ready and not installed(DEFAULT_MODEL):
+                state += '  ·  CPU runtime and speech filter up to 11 MB'
+            if ready and not graphics.get(): state += '  ·  No download needed'
             if graphics.get(): state += '  ·  Vulkan up to 18 MB'
         status.set(state)
         save.configure(text='Use recommendation' if choice[0]=='automatic' else 'Use this choice')
@@ -145,7 +148,8 @@ def choose(parent,prefs,installed):
         b=ttk.Radiobutton(radios,text=label,value=m,variable=selected,command=lambda:update(True))
         b.pack(anchor='w',pady=2)
         controls.append(b)
-    add(DEFAULT_MODEL,'Low memory   ·   Small Q8   ·   264 MB   (default)')
+    small_size = 'Ready offline' if installed(DEFAULT_MODEL) else '264 MB'
+    add(DEFAULT_MODEL,'Low memory   ·   Small Q8   ·   '+small_size+'   (default)')
     add(TURBO,'High accuracy   ·   Large v3 Turbo Q5   ·   574 MB')
     if keep: add(old,'Keep installed model   ·   '+old)
     more=ttk.Frame(box)

@@ -126,7 +126,7 @@ def test_remote_gaps_not_combined_to_entire_video():
     assert sum(b-a for a,b in p['missing'])==10
 
 
-def test_compatible_benchmark_uses_existing_matrix(monkeypatch):
+def test_existing_download_profile_supplies_transfer_rate(monkeypatch):
     import video_screenshot_compiler as core
     monkeypatch.setattr(core,'load_performance_history',lambda:{'download_profiles':{'x':{
       'preferred_configuration':'vsc-8','preferred_method':'vsc','configurations':{'vsc-8':{'ema_bps':1234567}}}}})

@@ -151,7 +151,7 @@ def create_transcript(source, *, mode=MODES[0], model=None, language='original',
             raise RuntimeError('Could not retrieve video details. No audio fallback was started. ' + r.stderr[-700:])
         info = json.loads(r.stdout)
         if info.get('_type') in ('playlist', 'multi_video') or info.get('is_live') or info.get('live_status') == 'is_upcoming':
-            raise ValueError('Use completed individual videos. Expand playlists in Step 1 first.')
+            raise ValueError('Use completed individual videos. Expand playlists in Download first.')
         title = info.get('title') or title
     work_root = APP_DIR / 'transcript-state' / 'work'
     work_root.mkdir(parents=True, exist_ok=True)

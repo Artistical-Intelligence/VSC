@@ -29,7 +29,9 @@ class ConnectionPage:
         if self.provider.get() not in PROVIDERS:self.provider.set('ChatGPT')
         self.pair=tk.StringVar(value='');self.endpoint=tk.StringVar(value=(config()['worker_url']+'/mcp') if config()['worker_url'] else '')
         strip=app.navbar; self.strip=strip
-        ttk.Button(strip,text='AI connection setup',command=self.show).pack(side='right',padx=(6,0))
+        setup=ttk.Button(strip,text='AI connection setup',command=self.show)
+        setup.pack(side='right',anchor='s',padx=(6,0))
+        app.add_tooltip(setup, 'Optional. Connect an assistant to VSC and review its permissions. You can make files and search videos without connecting an account.')
         holder=ttk.Frame(app.notebook);app.notebook.add(holder,text='AI connection setup')
         self.holder=holder
         scroll=scroller_class(holder);scroll.pack(fill='both',expand=True);root=scroll.content

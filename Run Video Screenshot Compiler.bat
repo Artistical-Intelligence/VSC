@@ -15,7 +15,8 @@ set "PYTHONHOME="
 set "PYTHONPATH="
 set "PYTHONUTF8=1"
 if exist "%APP%\python\python.exe" goto portable
-if exist "%~dp0START HERE.txt" goto incomplete
+if exist "%~dp0START HERE.txt" goto portable
+if exist "%APP%\notices\portable-files.json" goto portable
 
 where py >nul 2>nul
 if errorlevel 1 (
@@ -57,10 +58,29 @@ set "TK_LIBRARY=%APP%\python\tcl\tk8.6"
 set "FFMPEG_EXE=%APP%\tools\ffmpeg.exe"
 set "FFPROBE_EXE=%APP%\tools\ffprobe.exe"
 set "PATH=%APP%\python;%APP%\tools;%PATH%"
-if not exist "%FFMPEG_EXE%" goto incomplete
-if not exist "%FFPROBE_EXE%" goto incomplete
-if not exist "%APP%\python\DLLs\_tkinter.pyd" goto incomplete
-if not exist "%APP%\video_screenshot_compiler.py" goto incomplete
+if not exist "%APP%\portable_repair.py" goto incomplete
+if not exist "%APP%\notices\portable-files.json" goto incomplete
+if not exist "%APP%\notices\dependencies.json" goto incomplete
+if not exist "%PY%" goto restore_python
+"%PY%" -I -S -c "import hashlib, json, pathlib, ssl, tarfile, tempfile, urllib.request, zipfile" >nul 2>nul
+if not errorlevel 1 goto repair
+
+:restore_python
+echo Restoring missing Python runtime files...
+powershell.exe -NoProfile -NonInteractive -Command ^
+  "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';" ^
+  "$pin=Get-Content -Raw -LiteralPath (Join-Path $env:APP 'notices\dependencies.json') | ConvertFrom-Json | Where-Object { $_.name -like 'cpython-*.tar.gz' };" ^
+  "$tmp=Join-Path $env:APP ([guid]::NewGuid().ToString()); [void][IO.Directory]::CreateDirectory($tmp);" ^
+  "try { $file=Join-Path $tmp 'python.tar.gz'; Invoke-WebRequest -UseBasicParsing -Uri $pin.url -OutFile $file;" ^
+  "if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $pin.sha256) { throw 'Python package checksum mismatch' };" ^
+  "tar.exe -xzf $file -C $tmp; if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' };" ^
+  "Get-ChildItem -LiteralPath (Join-Path $tmp 'python') -File -Recurse | ForEach-Object { $target=Join-Path $env:APP $_.FullName.Substring($tmp.Length+1); if (![IO.File]::Exists($target)) { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)); [IO.File]::Copy($_.FullName,$target) } }" ^
+  "} finally { Remove-Item -LiteralPath $tmp -Force -Recurse }"
+if errorlevel 1 goto incomplete
+
+:repair
+"%PY%" -I -S "%APP%\portable_repair.py"
+if errorlevel 1 goto incomplete
 
 :launch
 echo Preparing local tools...

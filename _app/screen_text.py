@@ -1,4 +1,4 @@
-"""Find on Screen (Step 4): read the text shown in videos once, keep a searchable
+"""Search in Video: read the text shown in videos once, keep a searchable
 index per video, search every video at once, and save full-size screenshots of
 what was found, plus files that Claude or ChatGPT can read.
 
@@ -36,7 +36,7 @@ from array import array
 from pathlib import Path
 
 ENGINE_VERSION = 1
-FOLDER = "Find on Screen"
+FOLDER = "Search in Video"
 INDEX_FOLDER = "Index"
 RESULTS_FOLDER = "Results"
 TEXT_FOLDER = "Text for AI"
@@ -338,7 +338,10 @@ def ocr_size(width: int, height: int) -> tuple[int, int]:
 
 
 def find_root(out_root) -> Path:
-    return Path(out_root) / FOLDER
+    current = Path(out_root) / FOLDER
+    # Reuse old projects in place so indexes and saved paths keep working.
+    previous = Path(out_root) / "Find on Screen"
+    return previous if previous.is_dir() and not current.exists() else current
 
 
 def index_root(out_root) -> Path:
@@ -1260,7 +1263,7 @@ class ReadRun:
                     break
                 if not self.workers:
                     raise RuntimeError("The text reader could not be started, or kept stopping. See 'reading log.txt' "
-                                       "in the Find on Screen folder.")
+                                       "in the Search in Video folder.")
                 try:
                     slot, proc, message = self.messages.get(timeout=0.5)
                 except queue.Empty:
@@ -1420,7 +1423,7 @@ class ReadRun:
             if self.failed_videos:
                 problems.append(f"{plural(self.failed_videos, 'video')} could not be read at all")
             self.emit("finished", f"Finished in {took}, but {' and '.join(problems)}. "
-                                  "See the list and 'reading log.txt' in the Find on Screen folder.")
+                                  "See the list and 'reading log.txt' in the Search in Video folder.")
         else:
             self.emit("finished", f"Finished in {took}. You can search below.")
         self.log("Finished" if not self.stop_event.is_set() else "Stopped by user")
@@ -1919,7 +1922,7 @@ def save_results(results: list[Result], terms: list[str], out_root, ffmpeg: str,
     missing_results = len(results) - len(usable)
     if missing:
         problems.append("Video file not found (moved or renamed?): " + ", ".join(missing)
-                        + ". Add it again from its new place in Step 1 or Step 4; it is not read again.")
+                        + ". Add it again from its new place in Download or Search in Video; it is not read again.")
     with ThreadPoolExecutor(max_workers=4, thread_name_prefix="vsc-find-shot") as pool:
         list(pool.map(one, usable))
     stopped = stop_event is not None and stop_event.is_set()

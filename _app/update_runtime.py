@@ -16,8 +16,6 @@ tools = root / 'tools'
 tools.mkdir(parents=True, exist_ok=True)
 downloads = root / 'download-cache'
 downloads.mkdir(parents=True, exist_ok=True)
-stamp = root / '.last_update'
-schema = root / '.runtime_schema_v12'  # v12: text reader (RapidOCR + ONNX Runtime) for Step 4 Find on Screen
 cleanup_stamp = root / '.local_ai_removed'
 bgutil_cleanup_stamp = root / '.unconfigured_bgutil_removed'
 
@@ -63,7 +61,7 @@ def ocr_package():
 
 
 def ensure_text_reader():
-    """Step 4 (Find on Screen) text reader: RapidOCR on ONNX Runtime.
+    """Search in Video text reader: RapidOCR on ONNX Runtime.
 
     Installed once and then left as it is (not upgraded daily), so a working
     setup keeps working. On Windows the DirectML build of ONNX Runtime is used:
@@ -73,7 +71,7 @@ def ensure_text_reader():
     """
     ok = True
     if module_missing('onnxruntime'):
-        log('Installing the Step 4 text reader (one time, about 120 MB)...')
+        log('Installing the Search in Video text reader (one time, about 120 MB)...')
         installed = (run_pip('onnxruntime-directml', upgrade=False, quiet=False, extra=READER_PIP)
                      if os.name == 'nt' else False)
         if not installed and module_missing('onnxruntime'):
@@ -257,21 +255,15 @@ def ensure_deno():
 try:
     remove_old_local_ai()
     remove_unconfigured_bgutil()
-    due = (not schema.exists()) or (not stamp.exists()) or time.time() - stamp.stat().st_mtime >= 86400
-    if due:
-        log('Checking for yt-dlp runtime updates...')
-        run_pip('yt-dlp[default]', 'yt-dlp-ejs', 'imageio-ffmpeg', 'curl_cffi')
-        # Step 3 (AI packs): separate installs, so a problem with these never
-        # holds back the yt-dlp update above. uharfbuzz is optional (shapes
-        # Arabic, Hebrew, Indic and Thai text in the Claude PDF).
-        if not run_pip('Pillow', 'fpdf2'):
-            log('Note: picture/PDF support for AI Watch Packs could not be installed now; the program retries when needed.')
-        run_pip('uharfbuzz')
-        # Step 4 (Find on Screen): also separate, so it never holds back yt-dlp.
-        if not ensure_text_reader():
-            log('Note: the Step 4 text reader could not be installed now; the program retries when needed.')
-        stamp.touch()
-        schema.touch()
+    # Source checkouts also reuse installed packages, with no daily upgrade.
+    for module, package in [('yt_dlp','yt-dlp[default]'), ('yt_dlp_ejs','yt-dlp-ejs'),
+                            ('imageio_ffmpeg','imageio-ffmpeg'), ('curl_cffi','curl_cffi'),
+                            ('PIL','Pillow'), ('fpdf','fpdf2'), ('uharfbuzz','uharfbuzz')]:
+        if module_missing(module):
+            log('Installing missing package ' + package)
+            run_pip(package, upgrade=False)
+    if not ensure_text_reader():
+        log('The text reader is unavailable. VSC will retry when you use Search in Video.')
     ensure_deno()
     ensure_aria2c()
 except Exception as exc:

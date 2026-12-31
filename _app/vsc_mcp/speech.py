@@ -302,7 +302,7 @@ def transcribe(path: Path, language='original', emit=lambda x: None, stop_event=
 
 
 def pack_fallback(source, emit, stop_event=None):
-    """Step 3 fallback uses already-local media only; no hidden video download."""
+    """Prepare for AI fallback uses already-local media only; no hidden video download."""
     import ai_pack
     import video_screenshot_compiler as core
     if not ai_pack.probe_video(core.find_ffprobe(core.find_ffmpeg()), Path(source), stop_event).get('audio_streams'):

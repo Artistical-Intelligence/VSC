@@ -221,7 +221,7 @@ class Evidence:
         return None
 
     def _local_captions(self, item, p, language):
-        # Same parsers as Step 3. Scope sidecars to this exact shared file; do not
+        # Same parsers as Prepare for AI. Scope sidecars to this exact shared file; do not
         # follow subtitle symlinks to unrelated files.
         sides = sorted((q for q in p.parent.iterdir() if q.suffix.lower() in {'.srt', '.vtt', '.json3'}
                         and (q.stem == p.stem or q.name.startswith(p.stem + '.'))
@@ -353,7 +353,7 @@ class Evidence:
             from .cache import prune_idle
             prune_idle(self.catalog)
             size=sum(p.stat().st_size for p in folder.rglob('*') if p.is_file()) if folder.exists() else 0
-            if size>=limit:raise ValueError('Managed media cache limit reached. Free space in AI Tasks; original videos and task outputs are preserved.')
+            if size>=limit:raise ValueError('Managed media cache limit reached. Free space in Prepare for AI; original videos and task outputs are preserved.')
         if shutil.disk_usage(state_root()).free < 2 * 1024**3:
             raise ValueError('Less than 2 GiB free disk space. Free space before downloading media.')
 
@@ -688,7 +688,7 @@ class Evidence:
         if args.get('build_index',False):
             if not selected: raise ValueError('Specify sources before requesting new OCR indexing.')
             if screen_text.missing_modules():
-                raise ValueError('OCR dependencies are missing. Run the normal launcher to repair Step 4.')
+                raise ValueError('OCR dependencies are missing. Run the normal launcher to repair Search in Video.')
             videos=[]
             for item in selected:
                 item,p=self.local_media(item['id'])

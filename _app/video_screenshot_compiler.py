@@ -34,20 +34,12 @@ from capture_schedules import (normalize_schedules, count_captures, schedules_la
 from zip_parts import (DEFAULT_SPLIT, SPLIT_UNITS, Entry as ZipEntry, limit_text as zip_limit_text, human_bytes,
                        normalize_split, package_folder, split_label, unused_output_name)
 
-from download_benchmark import (
-    CONNECTION_COUNTS as BENCHMARK_CONNECTION_COUNTS,
-    METHOD_LABELS as BENCHMARK_METHOD_LABELS,
-    connection_count as validate_connection_count, benchmark_plan,
-    format_identity as benchmark_format_identity, locked_metadata,
-    sha256_file, assess_benchmark, rate_text as benchmark_rate,
-    row_values as benchmark_row_values, write_report as write_benchmark_report,
-)
 import ai_pack
 import screen_text
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = Path(__file__).resolve().parent
-APP_BUILD = "2026.12.31.1"
+APP_BUILD = "2026.12.31.2"
 DEFAULT_OUTPUT = APP_ROOT / "Local output"
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts"}
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -89,7 +81,6 @@ ARIA2_CONNECTIONS = 16
 ARIA2_MIN_SPLIT_SIZE = "1M"
 ARIA2_DISK_CACHE = "64M"
 BATCH_SCAN_WORKERS = 4
-BENCHMARK_HEIGHT = 720
 DOWNLOAD_METHOD_VSC = "vsc_aria2"
 DOWNLOAD_METHOD_OMM = "omm_style"
 
@@ -437,7 +428,7 @@ FIND_SAVE_BEST = 3  # "Find and save" keeps this many results per search line
 
 
 def ensure_find_libraries(emit=None) -> None:
-    """The text reader for Step 4 (RapidOCR on ONNX Runtime; the DirectML build on
+    """The text reader for Search in Video (RapidOCR on ONNX Runtime; the DirectML build on
     Windows so the graphics card can help). The launcher installs it; if it is
     still missing, or present but broken (an install that was cut short), it is
     installed or repaired here, once."""
@@ -472,9 +463,9 @@ def ensure_find_libraries(emit=None) -> None:
             raise RuntimeError(f"{runtime_note} ({problem.splitlines()[-1][:160]})")
     repair = not missing
     if emit is not None:
-        emit("status", "Repairing the text reader for Find on Screen (one time, about 120 MB)…" if repair else
-             "Installing the text reader for Find on Screen (one time, about 120 MB)…")
-    log(("Repairing" if repair else "Installing") + " the Step 4 text reader (RapidOCR, ONNX Runtime) in the private runtime…")
+        emit("status", "Repairing the text reader for Search in Video (one time, about 120 MB)…" if repair else
+             "Installing the text reader for Search in Video (one time, about 120 MB)…")
+    log(("Repairing" if repair else "Installing") + " the Search in Video text reader (RapidOCR, ONNX Runtime) in the private runtime…")
 
     def pip(*packages):
         return run_capture([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--quiet",
@@ -503,7 +494,7 @@ def ensure_find_libraries(emit=None) -> None:
         raise RuntimeError(f"{runtime_note} ({problem.splitlines()[-1][:160]})")
     if "No matching distribution" in detail or "from versions: none" in detail:
         raise RuntimeError(f"The text reader is not available for this PC's Python ({platform.python_version()}, "
-                           f"{platform.machine() or 'unknown'}). Find on Screen needs 64-bit Windows on an Intel or "
+                           f"{platform.machine() or 'unknown'}). Search in Video needs 64-bit Windows on an Intel or "
                            "AMD processor (x64) with Python 3.10 to 3.14.")
     raise RuntimeError("Could not install the text reader. Check the internet connection, then click Read again."
                        + (f" pip: {detail}" if detail else (f" Python: {problem}" if problem else "")))
@@ -532,6 +523,33 @@ def find_aria2c() -> str | None:
     if private.is_file():
         return str(private)
     return shutil.which("aria2c")
+
+
+def validate_connection_count(value: object, default: int | None = None) -> int | None:
+    """Validate, rather than silently relabel, a supported connection limit."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValueError("Connection count must be a whole number from 1 to 16.")
+    try:
+        count = int(value)
+        if float(value) != count or not 1 <= count <= 16:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Connection count must be a whole number from 1 to 16.") from exc
+    return count
+
+
+def locked_metadata(info: dict, fmt: dict) -> dict:
+    """Supply yt-dlp one resolved format, without extracting the page a second time."""
+    data = dict(info)
+    data.update(fmt)
+    data["formats"] = [dict(fmt)]
+    data["_type"] = "video"
+    for key in ("requested_downloads", "requested_formats", "entries", "filepath",
+                "filename", "_filename", "__files_to_move", "__finaldir", "__postprocessors"):
+        data.pop(key, None)
+    return data
 
 
 def download_acceleration_args(url: str, force_native: bool = False, *, connection_count: int | None = None) -> list[str]:
@@ -653,24 +671,6 @@ def format_quality_sort_key(fmt: dict) -> tuple:
     )
 
 
-def benchmark_format_720p(info: dict) -> dict | None:
-    candidates = [f for f in playable_video_formats(info) if int(f.get("height") or 0) == BENCHMARK_HEIGHT and is_direct_http_format(f)]
-    if not candidates:
-        return None
-    # Prefer a video-only representation, which matches VSC's normal screenshot
-    # workflow and avoids benchmarking audio/merge overhead instead of transport.
-    video_only = [f for f in candidates if str(f.get("acodec") or "none") == "none"]
-    pool = video_only or candidates
-    return max(pool, key=format_quality_sort_key)
-
-
-def format_by_id(info: dict, format_id: str) -> dict | None:
-    for fmt in playable_video_formats(info):
-        if str(fmt.get("format_id") or "") == str(format_id):
-            return fmt
-    return None
-
-
 def normal_direct_format(info: dict, max_height: int = 0) -> dict | None:
     candidates = [f for f in playable_video_formats(info) if is_direct_http_format(f)]
     if not candidates:
@@ -716,20 +716,6 @@ def selected_download_configuration(fmt: dict | None) -> tuple[str, int | None, 
 def selected_download_method(fmt: dict | None) -> tuple[str, str | None]:
     method, _connections, profile = selected_download_configuration(fmt)
     return method, profile
-
-
-def parse_speed_bytes_per_second(value: object) -> float:
-    text = str(value or "").strip().replace("/s", "")
-    match = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*([KMGTPE]?i?B)?", text, re.I)
-    if not match:
-        return 0.0
-    amount = float(match.group(1))
-    unit = (match.group(2) or "B").upper()
-    binary = "I" in unit
-    prefix = unit[0] if len(unit) > 1 else ""
-    power = {"": 0, "K": 1, "M": 2, "G": 3, "T": 4, "P": 5, "E": 6}.get(prefix, 0)
-    base = 1024.0 if binary else 1000.0
-    return amount * (base ** power)
 
 
 def human_rate(bytes_per_second: float) -> str:
@@ -811,24 +797,19 @@ def omm_style_direct_download(
     progress_cb=None,
     stop_event: threading.Event | None = None,
     connection_count: int | None = None,
-    probe_result: tuple[int, bool] | None = None,
-    strict_connections: bool = False,
 ) -> dict:
     """Download one resolved direct format with explicit or size-adaptive ranges.
 
-    This intentionally benchmarks/acquires the exact format URL that yt-dlp resolved.
     It borrows OMM's adaptive 1/2/4/8 range strategy while remaining self-contained in VSC.
     """
     from curl_cffi import requests as curl_requests
 
     requested = validate_connection_count(connection_count)
-    total, supports_ranges = probe_result if probe_result is not None else _direct_probe(info, fmt)
+    total, supports_ranges = _direct_probe(info, fmt)
     total = int(total)
     if total <= 0:
         raise RuntimeError("The direct format did not report a positive byte size.")
     if requested and requested > 1 and (not supports_ranges or total < requested):
-        if strict_connections:
-            raise RuntimeError(f"Cannot run a {requested}-connection test: this response does not support that many byte ranges.")
         connections = 1
     else:
         connections = requested or omm_style_connection_count(total, supports_ranges)
@@ -1484,19 +1465,12 @@ def _direct_worker_main(payload_path: str, result_path: str) -> int:
     try:
         payload = json.loads(Path(payload_path).read_text(encoding="utf-8"))
         info, fmt = payload["info"], payload["format"]
-        if payload.get("operation") == "probe":
-            size, ranges = _direct_probe(info, fmt)
-            result = {"bytes": size, "supports_ranges": ranges}
-        else:
-            def progress(percent, eta, speed):
-                print("VSC_DIRECT_PROGRESS|" + json.dumps([percent, eta, speed]), flush=True)
-
-            result = omm_style_direct_download(
-                info, fmt, Path(payload["destination"]), progress_cb=progress,
-                connection_count=payload.get("connections"),
-                probe_result=tuple(payload["probe_result"]) if payload.get("probe_result") else None,
-                strict_connections=bool(payload.get("strict_connections")),
-            )
+        def progress(percent, eta, speed):
+            print("VSC_DIRECT_PROGRESS|" + json.dumps([percent, eta, speed]), flush=True)
+        result = omm_style_direct_download(
+            info, fmt, Path(payload["destination"]), progress_cb=progress,
+            connection_count=payload.get("connections"),
+        )
         target.write_text(json.dumps({"success": True, "result": result}, default=str), encoding="utf-8")
         return 0
     except Exception as exc:
@@ -1553,22 +1527,12 @@ def _run_direct_worker(payload: dict, work_dir: Path, *, progress_cb=None, stop_
                 dest.with_suffix(dest.suffix + ".part").unlink(missing_ok=True)
 
 
-def probe_direct_isolated(info: dict, fmt: dict, work_dir: Path, *, stop_event=None) -> tuple[int, bool]:
-    result = _run_direct_worker(
-        {"operation": "probe", "info": {"http_headers": info.get("http_headers") or {}}, "format": fmt},
-        work_dir, stop_event=stop_event,
-    )
-    return int(result["bytes"]), bool(result["supports_ranges"])
-
-
 def omm_style_download_isolated(info: dict, fmt: dict, destination: Path, *, progress_cb=None,
-                                stop_event=None, connection_count=None, probe_result=None,
-                                strict_connections=False) -> dict:
+                                stop_event=None, connection_count=None) -> dict:
     return _run_direct_worker({
-        "operation": "download", "info": {"http_headers": info.get("http_headers") or {}},
+        "info": {"http_headers": info.get("http_headers") or {}},
         "format": fmt, "destination": str(destination),
         "connections": validate_connection_count(connection_count),
-        "probe_result": probe_result, "strict_connections": strict_connections,
     }, Path(destination).parent, progress_cb=progress_cb, stop_event=stop_event)
 
 
@@ -1584,8 +1548,6 @@ def _run_video_download_once(
     max_height: int = 0,
     connection_count: int | None = None,
     resolved_info: dict | None = None,
-    wait_for_stability: bool = True,
-    metrics: dict | None = None,
     file_stem: str = "source",
 ) -> Path:
     _remove_partial_sources(video_root, file_stem)
@@ -1597,7 +1559,7 @@ def _run_video_download_once(
     input_args = [url]
     info_path = None
     if resolved_info is not None:
-        info_path = video_root / "benchmark-input.info.json"
+        info_path = video_root / "resolved-format.info.json"
         info_path.write_text(json.dumps(resolved_info), encoding="utf-8")
         if os.name != "nt": info_path.chmod(0o600)
         input_args = ["--load-info-json", str(info_path), "--no-continue", "--force-overwrites"]
@@ -1624,7 +1586,6 @@ def _run_video_download_once(
         if info_path is not None: info_path.unlink(missing_ok=True)
         raise InterruptedError("Download stopped by user.")
     try:
-        started = time.monotonic()
         proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             encoding="utf-8", errors="replace", bufsize=1, creationflags=creationflags,
@@ -1636,10 +1597,6 @@ def _run_video_download_once(
                 _stop_process_tree(proc)
                 raise InterruptedError("Download stopped by user.")
             line = line.rstrip()
-            if metrics is not None:
-                cn = re.search(r"\bCN:(\d+)", line)
-                if cn:
-                    metrics["sampled_peak_connections"] = max(int(metrics.get("sampled_peak_connections") or 0), int(cn.group(1)))
             if not line:
                 continue
             if line.startswith("VSC_PROGRESS|"):
@@ -1681,8 +1638,6 @@ def _run_video_download_once(
 
 
         rc = proc.wait()
-        if metrics is not None:
-            metrics["elapsed_seconds"] = max(0.001, time.monotonic() - started)
     finally:
         if info_path is not None:
             info_path.unlink(missing_ok=True)
@@ -1699,8 +1654,7 @@ def _run_video_download_once(
     if not candidates:
         raise RuntimeError("yt-dlp reported success, but no downloaded video file was found.")
     source = max(set(candidates), key=lambda p: p.stat().st_mtime)
-    if wait_for_stability:
-        wait_until_stable(source)
+    wait_until_stable(source)
     return source
 
 
@@ -3220,7 +3174,7 @@ def load_performance_history() -> dict:
         pass
     except Exception as exc:
         log(f"Warning: could not read performance history: {exc}")
-    return {"version": 2, "profiles": {}, "download_profiles": {}, "download_benchmarks": []}
+    return {"version": 2, "profiles": {}, "download_profiles": {}}
 
 
 def save_performance_history(data: dict) -> bool:
@@ -3341,77 +3295,6 @@ def predict_capture_seconds(details: dict, unit: str, value: float, worker_setti
     return None, None
 
 
-def record_download_benchmark(report: dict) -> dict:
-    """Retain old history and learn configurations separately for each count."""
-    assessment = assess_benchmark(report)
-    report["assessment"] = assessment
-    winner = assessment["winner"]
-    report["preference_saved"] = bool(winner)
-    report["history_saved"] = True
-    fmt = report.get("format") or {}
-    with PERFORMANCE_LOCK:
-        history = load_performance_history()
-        history["version"] = max(3, int(history.get("version") or 1))
-        now = time.time()
-        if fmt.get("format_id"):
-            for key in download_profile_keys(fmt):
-                entry = history.setdefault("download_profiles", {}).setdefault(key, {"benchmarks": 0, "methods": {}})
-                if report.get("state") == "completed":
-                    # A complete six-test sweep is ONE benchmark, not six samples
-                    # of the same setting. Each configuration has its own history.
-                    entry["benchmarks"] = int(entry.get("benchmarks") or 0) + 1
-                    entry["matrix_runs"] = int(entry.get("matrix_runs") or 0) + 1
-                if winner:
-                    configs = entry.setdefault("configurations", {})
-                    for result in report["results"]:
-                        if not result.get("success") or not result.get("verified"):
-                            continue
-                        rate = float(result["avg_bps"])
-                        row = configs.setdefault(result["test_id"], {"samples": 0, "bytes": 0, "seconds": 0.0, "ema_bps": rate})
-                        samples = int(row.get("samples") or 0)
-                        alpha = 0.35 if samples else 1.0
-                        row.update({
-                            "method": result["method"], "connections": int(result["connections"]),
-                            "ema_bps": alpha * rate + (1.0 - alpha) * float(row.get("ema_bps") or rate),
-                            "samples": samples + 1,
-                            "bytes": int(row.get("bytes") or 0) + int(result["bytes"]),
-                            "seconds": float(row.get("seconds") or 0) + float(result["elapsed_seconds"]),
-                            "last_avg_bps": rate, "last_peak_bps": float(result["peak_bps"]),
-                            "updated_at": now,
-                        })
-                    entry.update({
-                        "preferred_method": winner["method"],
-                        "preferred_connections": winner["connections"],
-                        "preferred_configuration": winner["test_id"],
-                        "selection_source": "connection_matrix",
-                        "last_bytes_match": assessment["bytes_match"],
-                        "last_hashes_match": assessment["hashes_match"],
-                        "format": dict(fmt), "updated_at": now,
-                    })
-                    pair = next((row for row in assessment["comparisons"] if row["connections"] == winner["connections"]), None)
-                    entry["last_speed_ratio"] = pair["speed_ratio"] if pair else None
-        rows = history.setdefault("download_benchmarks", [])
-        rows.append(copy.deepcopy(report))
-        if len(rows) > 100:
-            del rows[:-100]
-        history["updated_at"] = now
-        saved = save_performance_history(history)
-        report["history_saved"] = bool(saved)
-        report["preference_saved"] = bool(winner and saved)
-    return assessment
-
-
-def prior_download_benchmark_count(fmt: dict) -> int:
-    try:
-        with PERFORMANCE_LOCK:
-            history = load_performance_history()
-        profiles = history.get("download_profiles") or {}
-        exact = profiles.get(download_profile_keys(fmt)[0]) or {}
-        return int(exact.get("benchmarks") or 0)
-    except Exception:
-        return 0
-
-
 class ToolTip:
     def __init__(self, widget, text: str, delay: int = 550):
         self.widget = widget
@@ -3510,8 +3393,6 @@ class App(tk.Tk):
         self.items: list[dict] = []
         self.settings = load_settings()
         self.download_running = False
-        self.benchmark_running = False
-        self.benchmark_report_folder = None
         self.capture_running = False
         self.download_stop_requested = threading.Event()
         self.capture_stop_requested = threading.Event()
@@ -3523,7 +3404,7 @@ class App(tk.Tk):
         self._shared_groups: dict[str, list[dict]] = {}
         self._playlist_jobs: dict[str, dict] = {}  # placeholder row id -> reading state
         self._preparing: set[str] = set()          # local videos being checked
-        self._select_when_ready: set[str] = set()  # loaded in Step 2; select once ready
+        self._select_when_ready: set[str] = set()  # loaded in Create Files; select once ready
         self._shot_bytes: dict[tuple, float] = {}   # (file, size, mtime) -> average screenshot bytes; 0 = unknown
         self._shot_bytes_pending: set[tuple] = set()
         self._shot_sampler_queue: queue.Queue = queue.Queue()
@@ -3536,13 +3417,13 @@ class App(tk.Tk):
         self.ai_pending_ids: set[str] = set()
         self.ai_running = False
         self.ai_stop_requested = threading.Event()
-        self._ai_after_download: set[str] = set()  # make a pack once Step 1 has downloaded these
+        self._ai_after_download: set[str] = set()  # make a pack once Download has downloaded these
         self._ai_seen_ids: set[str] = set()
         self.find_stop_requested = threading.Event()
         self.find_running = False
         self.find_saving = False
         self.find_searching = False
-        self._find_after_download: set[str] = set()  # read once Step 1 has downloaded these
+        self._find_after_download: set[str] = set()  # read once Download has downloaded these
         self._find_queue: list[str] = []              # ready videos waiting for the next reading run
         self._find_seen_ids: set[str] = set()
         self._find_states: dict[str, str] = {}        # item id -> live reading state
@@ -3565,22 +3446,32 @@ class App(tk.Tk):
         nav = ttk.Frame(self)
         nav.pack(fill="x", padx=10, pady=(10, 0))
         self.navbar = nav
-        self.step1_nav = ttk.Button(nav, text="Step 1 - Video Download", command=lambda: self.show_step(1))
-        self.step1_nav.pack(side="left")
-        self.add_tooltip(self.step1_nav, "Show video input, scanning, download, and output controls.")
-        self.step2_nav = ttk.Button(nav, text="Step 2 - Generate", command=lambda: self.show_step(2))
-        self.step2_nav.pack(side="left", padx=(6, 0))
-        self.add_tooltip(self.step2_nav, "Generate screenshots, transcripts, or both.")
-        self.step3_nav = ttk.Button(nav, text="AI Tasks", command=lambda: self.show_step(3))
-        self.step3_nav.pack(side="left", padx=(6, 0))
-        self.add_tooltip(self.step3_nav, "Watch packs, jobs and shared media.")
-        self.step4_nav = ttk.Button(nav, text="Find on Screen", command=lambda: self.show_step(4))
-        self.step4_nav.pack(side="left", padx=(6, 0))
-        self.add_tooltip(self.step4_nav, "Read all the text shown in long videos once, then search every video at once for a skill, an item or any words and save full-size screenshots of the moments found.")
+        # These are suggested stages. Local files and existing indexes can start at any task.
+        source = ttk.Frame(nav)
+        source.pack(side="left", anchor="n")
+        ttk.Label(source, text="1. Add videos").pack(anchor="w")
+        ttk.Label(nav, text="→").pack(side="left", padx=9, anchor="s", pady=4)
+        tasks = ttk.Frame(nav)
+        tasks.pack(side="left", anchor="n")
+        ttk.Label(tasks, text="2. Choose a task").pack(anchor="w")
+        choices = ttk.Frame(tasks)
+        choices.pack(anchor="w")
 
-        # Keep Notebook page management internally, but remove the visible tab
-        # strip. Navigation is intentionally handled only by the two step buttons
-        # above so there is no second competing navigation system.
+        def destination(parent, title, number, tip):
+            button = ttk.Button(parent, text=title, command=lambda: self.show_step(number))
+            button.pack(side="left", padx=(0, 6))
+            return self.add_tooltip(button, tip)
+
+        self.step1_nav = destination(source, "Download", 1,
+            "Start here for links or playlists. Add them to the list, then choose Download All. You can also add files already on your computer.")
+        self.step2_nav = destination(choices, "Create Files", 2,
+            "Save screenshots, a written transcript of what people say, or both. You can load a local video here.")
+        self.step3_nav = destination(choices, "Prepare for AI", 3,
+            "Make a pack of images and text for an AI assistant. Use Jobs to check progress and Shared media to control access.")
+        self.step4_nav = destination(choices, "Search in Video", 4,
+            "Find words visible in the picture and save screenshots of the matches. For spoken words, use Create Files → Transcript.")
+
+        # Keep the notebook for page management. The buttons above switch pages.
         style = ttk.Style(self)
         style.layout("HiddenTabs.TNotebook.Tab", [])
         notebook = ttk.Notebook(self, style="HiddenTabs.TNotebook")
@@ -3591,10 +3482,10 @@ class App(tk.Tk):
         shots_holder = ttk.Frame(notebook)
         ai_holder = ttk.Frame(notebook)
         find_holder = ttk.Frame(notebook)
-        notebook.add(main_holder, text="Step 1")
-        notebook.add(shots_holder, text="Step 2")
-        notebook.add(ai_holder, text="Step 3")
-        notebook.add(find_holder, text="Step 4")
+        notebook.add(main_holder, text="Download")
+        notebook.add(shots_holder, text="Create Files")
+        notebook.add(ai_holder, text="Prepare for AI")
+        notebook.add(find_holder, text="Search in Video")
 
         self.main_scroller = ScrollablePage(main_holder)
         self.main_scroller.pack(fill="both", expand=True)
@@ -3667,15 +3558,15 @@ class App(tk.Tk):
 
     def build_main_tab(self):
         root = self.main_tab
-        section = ttk.LabelFrame(root, text="Step 1 — Video Download", padding=10)
+        section = ttk.LabelFrame(root, text="Download", padding=10)
         section.pack(fill="both", expand=True)
 
-        ttk.Label(section, text="Paste or load URL(s), or load existing local video files.").pack(anchor="w")
+        ttk.Label(section, text="Paste links and click Download All, then choose a task above. Already have a file? Load it here or go straight to Create Files or Search in Video.").pack(anchor="w")
         source_actions = ttk.Frame(section)
         source_actions.pack(fill="x", pady=(5, 0))
         self.paste_btn = self.button(
             source_actions, "Paste URL(s)", self.toggle_paste_urls,
-            "Open an inline field for pasting one or more video URLs. Click the same button again to add them to the queue.",
+            "Paste a video or playlist link, one per line. Click this button again to add the links to the list. Downloading starts when you choose Download Selected or Download All.",
         )
         self.paste_btn.pack(side="left")
         self.button(
@@ -3746,7 +3637,7 @@ class App(tk.Tk):
         self.output_entry = ttk.Entry(output, textvariable=self.output)
         self.output_entry.grid(row=0, column=1, sticky="ew", padx=6)
         self._main_controls.append(self.output_entry)
-        self.button(output, "Browse…", self.browse_output, "Choose the root folder used for downloaded videos and screenshot projects.").grid(row=0, column=2)
+        self.button(output, "Browse…", self.browse_output, "Choose where VSC saves downloaded videos and results. Use Open folder to find them later.").grid(row=0, column=2)
         self.button(output, "Open folder", self.open_output, "Open the current output folder in your file manager.").grid(row=0, column=3, padx=(6, 0))
 
         modes = ttk.Frame(output)
@@ -3770,14 +3661,14 @@ class App(tk.Tk):
         self.reuse_policy = tk.StringVar(value="reuse")
         redownload = ttk.Checkbutton(project_row, text="Redownload existing sources", variable=self.reuse_policy, onvalue="redownload", offvalue="reuse")
         redownload.pack(side="left", padx=(10, 0))
-        self.add_tooltip(redownload, "Download the source again instead of reusing an existing source file previously saved by this app.")
+        self.add_tooltip(redownload, "Leave this off to reuse saved videos. Turn it on to download a new copy, which uses more internet data.")
         self._main_controls.append(redownload)
         ttk.Label(project_row, text="Download quality").pack(side="left", padx=(14, 4))
         self.download_quality = tk.StringVar(value=self.settings.get("download_quality", "Highest available"))
         quality = ttk.Combobox(project_row, textvariable=self.download_quality, values=DOWNLOAD_QUALITIES,
                                state="readonly", width=17)
         quality.pack(side="left")
-        self.add_tooltip(quality, "Preferred resolution for new downloads. If a video has nothing at or below your choice, the smallest version above it is used. An existing source at or above your choice is reused. Local files are not changed.")
+        self.add_tooltip(quality, "Higher quality makes small text easier to read and takes more space. VSC picks the best available video up to this size, or the next size up if needed. Local videos stay unchanged.")
         self.download_quality.trace_add("write", self.on_download_quality_changed)
 
         self.output_hint = tk.StringVar()
@@ -3787,22 +3678,17 @@ class App(tk.Tk):
         run.pack(fill="x", pady=(9, 0))
         self.download_selected_btn = self.button(
             run, "Download Selected", lambda: self.start_download(False),
-            "Scan the selected videos first, then download or reuse their source videos. If all rows are selected, this processes all of them.",
+            "Check and download only the highlighted videos. Click a row to select it or click it again to deselect it.",
         )
         self.download_selected_btn.pack(side="left")
         self.download_all_btn = self.button(
-            run, "Scan and Download All", lambda: self.start_download(True),
-            "First scan every queued video to collect duration and metadata for screenshot estimates, then download or reuse all source videos. Downloads use native yt-dlp acceleration when supported.",
+            run, "Download All", lambda: self.start_download(True),
+            "Check the length and quality of every video in the list, then download them to the output folder. No selection is needed. Suitable saved copies are reused unless you request a fresh download.",
         )
         self.download_all_btn.pack(side="left", padx=6)
-        self.benchmark_download_btn = self.button(
-            run, "Benchmark YouTube Download", self.start_download_benchmark,
-            "One click runs six fresh downloads of the same 720p format: both VSC and OMM-style at 4, 8, and 16 configured connections. Tests run one after another, without reusing existing video files. Results appear below and are saved as JSON/CSV. The fastest verified method AND count become the learned default. Temporary video copies are deleted after each test.",
-        )
-        self.benchmark_download_btn.pack(side="left", padx=(0, 6))
         self.stop_download_btn = self.button(
             run, "Stop", self.request_download_stop,
-            "Stop the active download or benchmark process and cancel the remaining tests, without waiting for another progress message. Completed benchmark results are retained.",
+            "Stop the current download and cancel the rest of this run. Finished videos stay on your computer.",
         )
         self.stop_download_btn.pack(side="left")
         self.stop_download_btn.configure(state="disabled")
@@ -3811,75 +3697,18 @@ class App(tk.Tk):
         ttk.Label(section, textvariable=self.download_status, wraplength=1080).pack(anchor="w", pady=(8, 0))
         self.download_progress = ttk.Progressbar(section, maximum=100)
         self.download_progress.pack(fill="x", pady=(4, 0))
-        self.benchmark_results_box = ttk.LabelFrame(section, text="Benchmark results — both methods at 4 / 8 / 16", padding=6)
-        results_area = ttk.Frame(self.benchmark_results_box)
-        results_area.pack(fill="x")
-        columns = ("method", "count", "status", "bytes", "elapsed", "avg", "peak")
-        self.benchmark_tree = ttk.Treeview(results_area, columns=columns, show="headings", height=6)
-        for key, title, width in (
-            ("method", "Method", 150), ("count", "Configured", 85), ("status", "Status", 135),
-            ("bytes", "Exact bytes", 115), ("elapsed", "Elapsed", 90),
-            ("avg", "Average", 100), ("peak", "Reported peak", 115),
-        ):
-            self.benchmark_tree.heading(key, text=title)
-            self.benchmark_tree.column(key, width=width, minwidth=60, stretch=key in {"method", "status"})
-        self.benchmark_tree.pack(side="left", fill="x", expand=True)
-        xscroll = ttk.Scrollbar(self.benchmark_results_box, orient="horizontal", command=self.benchmark_tree.xview)
-        xscroll.pack(fill="x")
-        self.benchmark_tree.configure(xscrollcommand=xscroll.set)
-        self.add_tooltip(self.benchmark_tree, "Configured is the requested parallelism, not a measurement of open sockets. Reported peak uses each downloader's own progress samples; average throughput is the comparable ranking metric. Select a row to see a failure or verification detail.")
-        self.benchmark_rows = {}
-        self.benchmark_detail = tk.StringVar(value="")
-        ttk.Label(self.benchmark_results_box, textvariable=self.benchmark_detail, wraplength=1040).pack(anchor="w", pady=(4, 0))
-        self.benchmark_tree.bind("<<TreeviewSelect>>", self.show_benchmark_row_detail)
-        self.benchmark_summary = tk.StringVar(value="")
-        ttk.Label(self.benchmark_results_box, textvariable=self.benchmark_summary, wraplength=1040).pack(anchor="w", pady=(4, 0))
-        self.benchmark_folder_btn = ttk.Button(self.benchmark_results_box, text="Open results folder", command=self.open_benchmark_results, state="disabled")
-        self.benchmark_folder_btn.pack(anchor="w", pady=(4, 0))
-        self.add_tooltip(self.benchmark_folder_btn, "Open this run's automatically saved results.json and results.csv. These remain after temporary test videos are deleted.")
         self.update_output_hint()
-
-    def reveal_benchmark_results(self):
-        # Wait for the newly packed table to change the canvas scroll region.
-        # Scrolling in the same idle turn can use the old, shorter page height.
-        self.update_idletasks()
-        self.main_scroller._sync_region()
-        self.main_scroller.canvas.yview_moveto(1.0)
-
-    def show_benchmark_row_detail(self, _event=None):
-        selected = self.benchmark_tree.selection()
-        if not selected:
-            return
-        row = self.benchmark_rows.get(selected[0], {})
-        if row.get("error"):
-            self.benchmark_detail.set(str(row["error"]))
-        elif row.get("sha256"):
-            self.benchmark_detail.set("SHA-256 verified: " + str(row["sha256"]))
-        else:
-            self.benchmark_detail.set(str(row.get("status") or "Queued"))
-
-    def open_benchmark_results(self):
-        path = self.benchmark_report_folder
-        if path is None or not Path(path).is_dir():
-            return
-        try:
-            if os.name == "nt":
-                os.startfile(str(path))
-            else:
-                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
-        except Exception as exc:
-            self.benchmark_detail.set(f"Could not open results folder: {exc}")
 
     def build_screenshot_tab(self):
         root = self.screenshot_tab
-        section = ttk.LabelFrame(root, text="Step 2 — Generate screenshots and transcripts", padding=10)
+        section = ttk.LabelFrame(root, text="Create Files — Screenshots and transcripts", padding=10)
         section.pack(fill="both", expand=True)
-        ttk.Label(section, text="Select videos, choose outputs, then Generate. Downloads can continue in Step 1.", wraplength=1080).pack(anchor="w")
+        ttk.Label(section, text="Select videos, choose Screenshots or Transcript (or both), then click Generate selected. Your files stay on this computer.", wraplength=1080).pack(anchor="w")
         source_actions = ttk.Frame(section)
         source_actions.pack(fill="x", pady=(5, 0))
         self.button(
             source_actions, "Load Video(s)…", self.load_screenshot_videos,
-            "Choose video files on this computer to make screenshots from. They are added to this list only, not to the Step 1 download list.", scope="screenshots",
+            "Choose video files on this computer to make screenshots from. They are added to this list only, not to the Download list.", scope="screenshots",
         ).pack(side="left")
 
         table = ttk.Frame(section)
@@ -3913,7 +3742,7 @@ class App(tk.Tk):
         ).pack(side="left")
         self.button(
             manage, "Remove Loaded", self.remove_screenshot_videos,
-            "Remove the selected videos that were loaded in this tab from this list. The video files are not deleted. Videos from Step 1 are removed in Step 1.", scope="screenshots",
+            "Remove the selected videos that were loaded in this tab from this list. The video files are not deleted. Videos from Download are removed in Download.", scope="screenshots",
         ).pack(side="left", padx=6)
         self.ready_summary = tk.StringVar(value="0 videos ready")
         ttk.Label(manage, textvariable=self.ready_summary).pack(side="right")
@@ -3922,9 +3751,12 @@ class App(tk.Tk):
         outputs.pack(fill="x", pady=(4, 0))
         self.generate_images = tk.BooleanVar(value=True)
         self.generate_transcripts = tk.BooleanVar(value=False)
-        ttk.Checkbutton(outputs, text="Screenshots", variable=self.generate_images, command=self.toggle_screenshot_options).pack(side="left", padx=(0,16))
-        ttk.Checkbutton(outputs, text="Transcript", variable=self.generate_transcripts,
-                        command=self.toggle_transcript_options).pack(side="left")
+        images = ttk.Checkbutton(outputs, text="Screenshots", variable=self.generate_images, command=self.toggle_screenshot_options)
+        images.pack(side="left", padx=(0,16))
+        self.add_tooltip(images, "Save still pictures at regular intervals. Choose how often to take a picture in the schedule below.")
+        words = ttk.Checkbutton(outputs, text="Transcript", variable=self.generate_transcripts, command=self.toggle_transcript_options)
+        words.pack(side="left")
+        self.add_tooltip(words, "Save what people say as text with timestamps. Use captions or convert speech to text on this computer.")
         ttk.Label(outputs, text="Choose either or both.").pack(side="left", padx=14)
         self.transcript_host = ttk.Frame(section)
         # The transcript controller is attached after the rest of the application.
@@ -3967,6 +3799,7 @@ class App(tk.Tk):
         ttk.Label(settings, text="FFmpeg workers").pack(side="left", padx=(0, 6))
         workers = ttk.Combobox(settings, textvariable=self.worker_setting, values=WORKER_OPTIONS, state="readonly", width=7)
         workers.pack(side="left")
+        self.add_tooltip(workers, "Auto chooses how many parts of the video to process at once. Choose a lower number if other programs slow down.")
         self._screenshot_controls.append(workers)
 
         zip_box = ttk.LabelFrame(screens, text="ZIP output", padding=8)
@@ -4003,7 +3836,7 @@ class App(tk.Tk):
         actions.pack(fill="x", pady=(8, 0))
         self.generate_btn = self.button(
             actions, "Generate selected", self.generate_outputs,
-            "Generate the selected outputs. Source files are kept.", scope="screenshots",
+            "Create the checked outputs for the highlighted videos. Choose Screenshots for pictures and Transcript for spoken words. Your original files are kept.", scope="screenshots",
         )
         self.generate_btn.pack(side="left")
         self.stop_capture_btn = self.button(
@@ -4038,7 +3871,7 @@ class App(tk.Tk):
         self.update_zip_hint()
         self.update_output_hint()
 
-    # ----------------------------------------------------------------- Step 3: AI Watch Pack
+    # ----------------------------------------------------------------- Prepare for AI: AI Watch Pack
 
     def build_ai_tab(self):
         root = self.ai_tab
@@ -4046,7 +3879,7 @@ class App(tk.Tk):
         section = ttk.LabelFrame(root, text="Watch packs", padding=10)
         section.pack(fill="both", expand=True)
         ttk.Label(section, wraplength=1080, text=(
-            "Create timestamped transcript and image packs for ChatGPT or Claude. Add videos in Step 1.")).pack(anchor="w")
+            "Group pictures and text by time so an assistant can follow the video. Making a pack saves files locally. You decide what to share.")).pack(anchor="w")
 
         table = ttk.Frame(section)
         table.pack(fill="both", expand=True, pady=(7, 4))
@@ -4100,7 +3933,7 @@ class App(tk.Tk):
             variable=self.ai_local_speech,
             command=lambda: mcp_save_config({"watch_pack_speech": self.ai_local_speech.get()}))
         speech_box.pack(anchor="w", pady=(6, 0))
-        self.add_tooltip(speech_box, "Choose a speech model in Step 2 → Transcript → Change…. This checkbox does not download missing source media.")
+        self.add_tooltip(speech_box, "Choose a speech model in Create Files → Transcript → Change…. This checkbox does not download missing source media.")
         self.ai_detail_hint = tk.StringVar(value="")
         ttk.Label(settings, textvariable=self.ai_detail_hint, foreground="#555", wraplength=1040).pack(anchor="w", pady=(4, 0))
         make = ttk.Frame(settings)
@@ -4121,16 +3954,16 @@ class App(tk.Tk):
         actions = ttk.Frame(section)
         actions.pack(fill="x", pady=(9, 0))
         self.ai_make_btn = self.button(actions, "Make AI packs for selected", self.make_ai_packs,
-                                       "Make a pack for each selected video. Videos that are not downloaded yet are downloaded first with the Step 1 settings (not needed for Transcript only).", scope="ai")
+                                       "Save one pack per selected video in the AI Packs folder. VSC downloads missing videos first unless you choose Transcript only. Creating a pack does not send it to an assistant.", scope="ai")
         self.ai_make_btn.pack(side="left")
         self.ai_stop_btn = self.button(actions, "Stop", self.request_ai_stop,
                                        "Stop making packs now and cancel the queued ones. Finished packs are kept.", scope="ai")
         self.ai_stop_btn.pack(side="left", padx=6)
         self.ai_stop_btn.configure(state="disabled")
         self.button(actions, "Open AI Packs folder", self.open_ai_packs_folder,
-                    "Open the AI Packs folder inside the output folder chosen in Step 1.", scope="ai").pack(side="left")
+                    "Open the AI Packs folder inside the output folder chosen in Download.", scope="ai").pack(side="left")
         self.ai_auto = tk.BooleanVar(value=options["auto"])
-        auto = ttk.Checkbutton(section, text="Make packs automatically for every video that finishes downloading in Step 1",
+        auto = ttk.Checkbutton(section, text="Make packs automatically for every video that finishes downloading in Download",
                                variable=self.ai_auto, command=self.on_ai_auto_changed)
         auto.pack(anchor="w", pady=(8, 0))
         self.add_tooltip(auto, "With this on, every newly downloaded or loaded video gets a pack with the settings above.")
@@ -4172,7 +4005,7 @@ class App(tk.Tk):
         save_settings(self.settings)
         if self.ai_auto.get():
             self.ai_stop_requested.clear()
-            self.ai_status.set("Automatic packs on: each video that finishes downloading in Step 1 gets a pack.")
+            self.ai_status.set("Automatic packs on: each video that finishes downloading in Download gets a pack.")
         else:
             self.ai_status.set("Automatic packs off.")
 
@@ -4204,7 +4037,7 @@ class App(tk.Tk):
             return
         try:
             if self.notebook.index(self.notebook.select()) != 2:
-                return  # refreshed when Step 3 is shown; row statuses still update live
+                return  # refreshed when Prepare for AI is shown; row statuses still update live
         except Exception:
             pass
         selected = set(self.ai_tree.selection())
@@ -4280,16 +4113,13 @@ class App(tk.Tk):
         return True
 
     def make_ai_packs(self):
-        if self.benchmark_running:
-            self.ai_status.set("Wait for the download benchmark to finish, or stop it first.")
-            return
         options = self.ai_options()
         if options["detail"] != "Transcript only" and not (options["claude_pdf"] or options["chatgpt"] or options["frames"]):
             self.ai_status.set("Tick at least one thing to make (Claude PDF, ChatGPT files or full-size frames), or choose Transcript only.")
             return
         selected = self.selected_ai_items()
         if not selected:
-            self.ai_status.set("Select one or more videos first. Add videos in Step 1.")
+            self.ai_status.set("Select one or more videos first. Add videos in Download.")
             return
         try:
             self.ai_output_root().mkdir(parents=True, exist_ok=True)
@@ -4319,12 +4149,12 @@ class App(tk.Tk):
                 item["ai_status"] = ""
             self._ai_after_download.update(item["id"] for item in to_download)
             if self.download_running:
-                parts.append(f"{len(to_download)} video(s) get a pack as soon as the current Step 1 run downloads them "
+                parts.append(f"{len(to_download)} video(s) get a pack as soon as they finish downloading "
                              "(any not in that run: click again once it finishes)")
             else:
                 self.start_download(targets=to_download)
                 if self.download_running:
-                    parts.append(f"downloading {len(to_download)} video(s) first with the Step 1 settings")
+                    parts.append(f"downloading {len(to_download)} video(s) first with your Download settings")
                 else:
                     self._ai_after_download.difference_update(item["id"] for item in to_download)
                     parts.append(f"could not start downloading {len(to_download)} video(s): {self.download_status.get()}")
@@ -4359,7 +4189,7 @@ class App(tk.Tk):
         self._ai_after_download.clear()
         for item in self.items:
             if item["id"] in waiting:
-                item["ai_status"] = "Stopped (the Step 1 download continues; stop it there)"
+                item["ai_status"] = "Stopped (the download continues in Download)"
         ai_pack.stop_all()
         self.ai_stop_btn.configure(state="disabled")
         self.ai_status.set("Stopping AI packs…")
@@ -4472,23 +4302,21 @@ class App(tk.Tk):
                 self.q.put(("ai_request_done", item_id))
                 self.ai_requests.task_done()
 
-    # ----------------------------------------------------------------- Step 4: Find on Screen
+    # ----------------------------------------------------------------- Search in Video
 
     def build_find_tab(self):
         root = self.find_tab
         options = screen_text.normalize_options(self.settings.get("find"))
-        section = ttk.LabelFrame(root, text="Step 4 — Find on Screen (search everything shown in your videos)", padding=10)
+        section = ttk.LabelFrame(root, text="Search in Video — On-screen text", padding=10)
         section.pack(fill="both", expand=True)
         ttk.Label(section, wraplength=1080, text=(
-            "Reads all the text shown in your videos once, on this PC (free; no AI account or upload needed). Then you "
-            "can search every video at once for a skill, an item or any words, and get the exact moments with "
-            "full-size screenshots and the text, ready for Claude or ChatGPT. Reading a long walkthrough takes a while "
-            "the first time; it runs by itself and continues where it stopped. Searching is instant.")).pack(anchor="w")
+            "Select videos and read their on-screen text once. Then search for words to see when they appear. "
+            "You can return to saved results without downloading or reading the videos again.")).pack(anchor="w")
 
         videos = ttk.LabelFrame(section, text="1. Read the videos", padding=8)
         videos.pack(fill="both", expand=True, pady=(8, 0))
         ttk.Label(videos, wraplength=1040, foreground="#555", text=(
-            "Videos added in Step 1 (links, playlists or files) are listed here; Load Video(s) adds video files "
+            "Videos added in Download (links, playlists or files) are listed here; Load Video(s) adds video files "
             "from this PC directly.")).pack(anchor="w")
         table = ttk.Frame(videos)
         table.pack(fill="both", expand=True, pady=(5, 4))
@@ -4517,7 +4345,7 @@ class App(tk.Tk):
         self.button(manage, "Select all / none", lambda: self.select_all_none(self.find_tree),
                     "Select every listed video, or clear the selection if all are selected.", scope="find").pack(side="left", padx=6)
         self.button(manage, "Remove Loaded", self.remove_find_videos,
-                    "Remove the selected videos that were added with Load Video(s) from the list. The video files and anything already read are kept. Videos from Step 1 are removed in Step 1.",
+                    "Remove the selected videos that were added with Load Video(s) from the list. The video files and anything already read are kept. Videos from Download are removed in Download.",
                     scope="find").pack(side="left")
         self.find_summary = tk.StringVar(value="0 videos")
         ttk.Label(manage, textvariable=self.find_summary).pack(side="right")
@@ -4535,15 +4363,15 @@ class App(tk.Tk):
         gpu.pack(side="left")
         self.add_tooltip(gpu, "Tests the graphics card for decoding and for finding text, and uses it only where it gives the same result and is clearly faster. Untick if you want it to stay free for other work.")
         self.find_auto = tk.BooleanVar(value=options["auto"])
-        auto = ttk.Checkbutton(videos, text="Read automatically every video as soon as it is ready (from Step 1, or loaded here)",
+        auto = ttk.Checkbutton(videos, text="Read automatically every video as soon as it is ready (from Download, or loaded here)",
                                variable=self.find_auto, command=self.on_find_options_changed)
         auto.pack(anchor="w", pady=(6, 0))
-        self.add_tooltip(auto, "Paste a playlist in Step 1, click Scan and Download All, and each video is read as soon as it is downloaded. Videos loaded in Step 2 for screenshots are not read automatically.")
+        self.add_tooltip(auto, "As each download finishes, read the words visible on screen. This can take time. You can stop and continue later.")
 
         actions = ttk.Frame(videos)
         actions.pack(fill="x", pady=(8, 0))
         self.find_read_btn = self.button(actions, "Read on-screen text for selected", self.read_find_selected,
-                                         "Read the text shown in each selected video. Videos not downloaded yet are downloaded first with the Step 1 settings. Already-read parts are skipped, so this also continues a stopped run.",
+                                         "Read the text shown in each selected video. Videos not downloaded yet are downloaded first with your Download settings. Already-read parts are skipped, so this also continues a stopped run.",
                                          scope="find")
         self.find_read_btn.pack(side="left")
         self.find_stop_btn = self.button(actions, "Stop", self.request_find_stop,
@@ -4551,8 +4379,8 @@ class App(tk.Tk):
                                          scope="find")
         self.find_stop_btn.pack(side="left", padx=6)
         self.find_stop_btn.configure(state="disabled")
-        self.button(actions, "Open Find on Screen folder", self.open_find_folder,
-                    "Open the Find on Screen folder inside the Step 1 output folder (results, text for AI, the reading log).",
+        self.button(actions, "Open search folder", self.open_find_folder,
+                    "Open the folder containing search results, text for AI and the reading log. Earlier projects keep their original folder name.",
                     scope="find").pack(side="left")
         self.find_status = tk.StringVar(value="Ready.")
         ttk.Label(videos, textvariable=self.find_status, wraplength=1040).pack(anchor="w", pady=(8, 0))
@@ -4579,7 +4407,7 @@ class App(tk.Tk):
         side = ttk.Frame(box)
         side.pack(side="left", padx=(10, 0), anchor="n")
         self.find_search_btn = self.button(side, "Search", self.run_find_search,
-                                           "Search every video read so far (Ctrl+Enter in the box does the same).", scope="find")
+                                           "Look for these words across all videos already read, including unselected ones. Use Read on-screen text for selected to include new videos.", scope="find")
         self.find_search_btn.pack(anchor="w")
         self.find_and_save_btn = self.button(
             side, "Find and save", self.find_and_save,
@@ -4736,7 +4564,7 @@ class App(tk.Tk):
             return
         try:
             if self.notebook.index(self.notebook.select()) != 3:
-                return  # refreshed when Step 4 is shown; reading states still update live
+                return  # refreshed when Search in Video is shown; reading states still update live
         except Exception:
             pass
         selected = set(self.find_tree.selection())
@@ -4778,10 +4606,10 @@ class App(tk.Tk):
             folder.mkdir(parents=True, exist_ok=True)
             self.open_path(folder)
         except Exception as exc:
-            self.find_status.set(f"Could not open the Find on Screen folder: {exc}")
+            self.find_status.set(f"Could not open the Search in Video folder: {exc}")
 
     def load_find_videos(self):
-        """Step 4: add video files from this PC, like Load Video(s) in Step 2."""
+        """Search in Video: add video files from this PC, like Load Video(s) in Create Files."""
         videos, unsupported = self.pick_video_files("Load Video(s) to Read")
         if not videos and not unsupported:
             return
@@ -4837,7 +4665,7 @@ class App(tk.Tk):
         selected = set(self.find_tree.selection())
         loaded = [item for item in self.items if item["id"] in selected and item.get("screenshot_only")]
         if not loaded:
-            self.find_status.set("Select videos added with Load Video(s) to remove them. Videos from Step 1 are removed in Step 1.")
+            self.find_status.set("Select videos added with Load Video(s) to remove them. Videos from Download are removed in Download.")
             return
         busy = {item["id"] for item in loaded if item["id"] in self.capture_pending_ids or item["id"] in self._find_run_ids
                 or item["id"] in self._find_queue or item["id"] in self.ai_pending_ids}
@@ -4855,12 +4683,9 @@ class App(tk.Tk):
         self.find_status.set(text)
 
     def read_find_selected(self, items=None):
-        if self.benchmark_running:
-            self.find_status.set("Wait for the download benchmark to finish, or stop it first.")
-            return
         selected = items if items is not None else self.selected_find_items()
         if not selected:
-            self.find_status.set("Select one or more videos first. Add them in Step 1, or with Load Video(s) here.")
+            self.find_status.set("Select one or more videos first. Add them in Download, or with Load Video(s) here.")
             return
         self.find_stop_requested.clear()
         ready, to_download, waiting = [], [], 0
@@ -4887,12 +4712,12 @@ class App(tk.Tk):
             for item in to_download:
                 self._find_states.pop(item["id"], None)
             if self.download_running:
-                parts.append(f"{len(to_download)} video(s) are downloaded and read once the current Step 1 run "
+                parts.append(f"{len(to_download)} video(s) are downloaded and read once the current download "
                              "finishes (unless it is stopped)")
             else:
                 self.start_download(targets=to_download)
                 if self.download_running:
-                    parts.append(f"downloading {len(to_download)} video(s) first with the Step 1 settings")
+                    parts.append(f"downloading {len(to_download)} video(s) first with your Download settings")
                 else:
                     self._find_after_download.difference_update(item["id"] for item in to_download)
                     parts.append(f"could not start downloading {len(to_download)} video(s): {self.download_status.get()}")
@@ -4938,7 +4763,7 @@ class App(tk.Tk):
 
     def find_run_job(self, videos, out_root: Path, options: dict, stop: threading.Event):
         from vsc_mcp.tasks import LocalOperation
-        op=LocalOperation('screen_text','Find on Screen')
+        op=LocalOperation('screen_text','Search in Video')
         op.update('Reading screen text',phase='ocr')
         def emit(kind, payload):
             if kind=='progress' and isinstance(payload,dict):
@@ -4969,7 +4794,7 @@ class App(tk.Tk):
             op.finish("cancelled" if stop.is_set() else "completed",{ "output_folder":str(out_root)},"Screen-text work finished")
         except Exception as exc:
             op.finish("failed",message=str(exc))
-            log(f"Find on Screen reading failed: {exc}")
+            log(f"Search in Video reading failed: {exc}")
             traceback.print_exc()
             emit("finished", f"Reading failed: {exc}")
         finally:
@@ -4982,7 +4807,7 @@ class App(tk.Tk):
         self._find_after_download.discard(item["id"])
         if not self._find_states.get(item["id"], "").startswith(("Reading", "Waiting")):
             self._find_states.pop(item["id"], None)  # e.g. "Not downloaded": it is here now
-        auto = (self.find_auto.get() and not self.find_stop_requested.is_set() and not self.benchmark_running
+        auto = (self.find_auto.get() and not self.find_stop_requested.is_set()
                 and (not item.get("screenshot_only") or item.get("find_loaded")))
         if not wanted and not auto:
             return
@@ -5016,7 +4841,7 @@ class App(tk.Tk):
             self.on_find_options_changed()
             self.find_stop_requested.set()
         for item_id in list(self._find_after_download):
-            self.set_find_state(item_id, "Stopped (the Step 1 download continues; stop it there)")
+            self.set_find_state(item_id, "Stopped (the download continues in Download)")
         self._find_after_download.clear()
         for item_id in list(self._find_queue):
             self._find_states.pop(item_id, None)
@@ -5042,9 +4867,6 @@ class App(tk.Tk):
             return
         if self.find_searching or self.find_saving:
             self.find_results_info.set("Still busy with the last search or save; click again once it has finished.")
-            return
-        if self.benchmark_running:
-            self.find_results_info.set("Wait for the download benchmark to finish, or stop it first.")
             return
         needs = [item for item in self.selected_find_items() if not self.find_item_read(item)]
         self._find_then_save = {"terms": terms, "ids": {item["id"] for item in needs}}
@@ -5551,7 +5373,7 @@ class App(tk.Tk):
         return videos, unsupported
 
     def step1_items(self) -> list[dict]:
-        """Queue rows shown in Step 1; videos loaded in Step 2 are kept out of it."""
+        """Queue rows shown in Download; videos loaded in Create Files are kept out of it."""
         return [item for item in self.items if not item.get("screenshot_only")]
 
     def load_existing_videos(self):
@@ -5563,8 +5385,8 @@ class App(tk.Tk):
             return
 
         # Local files are already downloaded. Adding one should therefore complete
-        # Step 1 immediately after a lightweight validation/probe; the user should
-        # not have to click Download Selected merely to make it appear in Step 2.
+        # Download immediately after a lightweight validation/probe; the user should
+        # not have to click Download Selected merely to make it appear in Create Files.
         self.add_sources(videos)
         requested = set(videos)
         pending = [
@@ -5637,7 +5459,7 @@ class App(tk.Tk):
         self.q.put((status_kind, message))
 
     def load_screenshot_videos(self):
-        """Step 2: add local videos for screenshots only (not to the download list)."""
+        """Create Files: add local videos for screenshots only (not to the download list)."""
         videos, unsupported = self.pick_video_files("Load Video(s) for Screenshots")
         if not videos and not unsupported:
             return
@@ -5695,7 +5517,7 @@ class App(tk.Tk):
         selected = set(self.screenshot_tree.selection())
         loaded = [item for item in self.items if item["id"] in selected and item.get("screenshot_only")]
         if not loaded:
-            self.screenshot_status.set("Select videos you loaded in this tab to remove them. Videos from Step 1 are removed in Step 1.")
+            self.screenshot_status.set("Select videos you loaded in this tab to remove them. Videos from Download are removed in Download.")
             return
         busy = {item["id"] for item in loaded if item["id"] in self.capture_pending_ids}
         remove = {item["id"] for item in loaded} - busy
@@ -5732,7 +5554,7 @@ class App(tk.Tk):
         added, playlists = [], []
         for item in self.items:
             if item.get("screenshot_only") and item["source"] in retry:
-                item["screenshot_only"] = False  # loaded in Step 2 before; now in the Step 1 list too
+                item["screenshot_only"] = False  # loaded in Create Files before; now in the Download list too
                 added.append(item["id"])
         options = self.queue_item_options()
         for source in sources:
@@ -6216,11 +6038,11 @@ class App(tk.Tk):
                 zip_only = bool(self.zip_split_enabled.get())
         if self.output_mode.get() == "project":
             if zip_only:
-                self.output_hint.set("Screenshot runs combine their selected videos into one project, saved only as ZIP parts (see ZIP output in Step 2). Downloaded source videos remain outside the ZIPs.")
+                self.output_hint.set("Screenshot runs combine their selected videos into one project, saved only as ZIP parts (see ZIP output in Create Files). Downloaded source videos remain outside the ZIPs.")
             else:
                 self.output_hint.set("Screenshot runs combine their selected videos into one project folder and one ZIP. Downloaded source videos remain outside the ZIP.")
         elif zip_only:
-            self.output_hint.set("Each video keeps its own folder. Every screenshot run is saved only as ZIP parts in that video's Captures folder (see ZIP output in Step 2).")
+            self.output_hint.set("Each video keeps its own folder. Every screenshot run is saved only as ZIP parts in that video's Captures folder (see ZIP output in Create Files).")
         else:
             self.output_hint.set("Each video keeps its own folder. Every screenshot run gets a new capture folder and ZIP.")
         if hasattr(self, "project_entry"):
@@ -6285,288 +6107,6 @@ class App(tk.Tk):
         identity = downloaded["id"] if downloaded else hashlib.sha1(str(source).encode("utf-8", errors="replace")).hexdigest()[:10]
         return {"title": local_video_title(source), "id": identity, "details": details, "resolve_mode": "local file", "extra": [], "info": None, "target_height": int(details.get("height") or 0)}
 
-    def start_download_benchmark(self):
-        if self.download_running:
-            return
-        if self.capture_running or self.capture_pending_ids or not self.capture_requests.empty():
-            self.download_status.set("Finish or stop screenshot generation first, so it does not compete with the benchmark for CPU or disk.")
-            return
-        if self._playlist_jobs:
-            self.download_status.set("Still reading playlist(s). Try again once their videos appear in the queue.")
-            return
-        targets = self.selected_main_items()
-        if len(targets) != 1 or targets[0].get("playlist"):
-            self.download_status.set("Select exactly one YouTube video to benchmark.")
-            return
-        source = str(targets[0].get("source") or "").strip()
-        if not is_youtube_url(source):
-            self.download_status.set("The download benchmark is for one selected YouTube URL.")
-            return
-        if not self.output.get().strip():
-            self.download_status.set("Choose an output folder first.")
-            return
-        out_root = Path(self.output.get()).expanduser()
-        try:
-            out_root.mkdir(parents=True, exist_ok=True)
-        except Exception as exc:
-            self.download_status.set(f"Could not use output folder: {exc}")
-            return
-        self.download_stop_requested.clear()
-        self.download_progress["value"] = 0
-        previous_status = str(targets[0].get("status") or "Queued")
-        self.benchmark_running = True
-        self.set_download_busy(True)
-        self.benchmark_report_folder = None
-        self.benchmark_folder_btn.configure(state="disabled")
-        self.q.put(("benchmark_plan", benchmark_plan()))
-        self.download_status.set("Benchmark: resolving one 720p format for six fresh downloads (4 / 8 / 16 connections)…")
-        self.q.put(("download_item", {"id": targets[0]["id"], "status": "Benchmarking 0/6"}))
-        threading.Thread(
-            target=self.download_benchmark_job,
-            args=(copy.deepcopy(targets[0]), out_root, previous_status),
-            daemon=True, name="vsc-download-benchmark",
-        ).start()
-
-    def download_benchmark_job(self, item: dict, out_root: Path, previous_status: str):
-        url = str(item.get("source") or "")
-        bench_root = report_folder = None
-        report = None
-        active_row = None
-        suite_started = time.monotonic()
-        stop = self.download_stop_requested
-
-        def check_stop():
-            if stop.is_set():
-                raise InterruptedError("Benchmark stopped by user.")
-
-        def safe_error(exc):
-            # Exceptions can include signed media URLs. Reports need the reason,
-            # not temporary credentials/query strings from the underlying client.
-            return re.sub(r"https?://[^\s<>\"']+", "<media URL>", str(exc))[:2000]
-
-        def publish(row):
-            self.q.put(("benchmark_row", dict(row)))
-
-        def checkpoint():
-            if report_folder is not None and report is not None:
-                report["wall_elapsed_seconds"] = time.monotonic() - suite_started
-                write_benchmark_report(report_folder, report)
-
-        try:
-            check_stop()
-            info, extra, _mode = resolve_metadata(url, stop_event=stop)
-            check_stop()
-            fmt = benchmark_format_720p(info)
-            if fmt is None or not fmt.get("format_id"):
-                raise RuntimeError("No direct 720p format with a stable format ID was available for this benchmark.")
-            format_id = str(fmt["format_id"])
-            title = str(info.get("title") or item.get("title") or "YouTube video")
-            media_id = output_id(info, url)
-            plan = benchmark_plan(prior_download_benchmark_count(fmt))
-            self.q.put(("benchmark_plan", plan))
-            bench_root = unique_path(out_root / "_VSC Download Benchmark Temp" / media_id)
-            bench_root.mkdir(parents=True, exist_ok=True)
-            report_folder = unique_path(out_root / "Download Benchmarks" / f"{time.strftime('%Y-%m-%d %H-%M-%S')} - {media_id}")
-            report = {
-                "version": 3, "build": APP_BUILD, "timestamp": time.time(),
-                "url": url, "title": title, "state": "running",
-                "format": {key: fmt.get(key) for key in ("format_id", "height", "fps", "vcodec", "acodec", "ext", "protocol")},
-                "connection_counts": list(BENCHMARK_CONNECTION_COUNTS), "results": plan,
-                "preference_saved": False,
-                "measurement_notes": [
-                    "One full fresh download per configuration, sequentially, never reusing existing sources.",
-                    "Same pinned 720p format; signed URL refresh and common range probing occur outside the measured transfer.",
-                    "Elapsed includes downloader process startup and transfer through process exit, but excludes hashing and the file-stability delay.",
-                    "connections means configured parallelism, not a measurement of simultaneously open sockets; sampled_peak_connections, when present, is only aria2's sampled readout.",
-                    "Average is exact completed bytes divided by elapsed seconds; peak is downloader-reported with method-dependent sampling.",
-                    "JSON/CSV throughput is bytes/second; the on-screen table uses MiB/second (1 MiB = 1,048,576 bytes).",
-                    "SHA-256 verifies content as well as size. Failed tests do not silently fall back. A stopped or mismatched suite cannot replace the old default.",
-                    "One sample per configuration is not a statistical guarantee; alternating method order and reversing counts on repeats reduce systematic order bias.",
-                ],
-            }
-            checkpoint()
-            self.q.put(("benchmark_folder", str(report_folder)))
-            first_probe = probe_direct_isolated(info, fmt, bench_root, stop_event=stop)
-            expected = first_probe[0]
-            if expected <= 0:
-                raise RuntimeError("The selected format did not report an exact positive byte size.")
-            report["expected_bytes"] = expected
-            report["planned_media_bytes"] = expected * len(plan)
-            checkpoint()
-            self.q.put(("benchmark_summary", f"Format {format_id} · 720p · {expected:,} bytes per test · about {human_size(expected * len(plan))} of video traffic for all six, plus retries/overhead. Temporary copies are removed after each test."))
-            baseline_identity = benchmark_format_identity(fmt)
-            for index, row in enumerate(plan):
-                check_stop()
-                active_row = row
-                method = row["method"]
-                connections = row["requested_connections"]
-                label = f"{BENCHMARK_METHOD_LABELS[method]} · {connections} connections"
-                base = index * (100.0 / len(plan))
-                row["status"] = "Preparing"
-                publish(row)
-                self.q.put(("download_progress", base))
-                self.q.put(("download_status", f"Test {index + 1}/6 — {label} — preparing a fresh download…"))
-                self.q.put(("download_item", {"id": item.get("id"), "status": f"Benchmarking {index + 1}/6"}))
-                method_dir = bench_root / f"{index + 1}-{method}-{connections}"
-                method_dir.mkdir(parents=True, exist_ok=True)
-                peak = {"bps": 0.0}
-
-                def progress(percent, eta_text, speed_text, *, _row=row, _index=index, _label=label, _peak=peak):
-                    pct = max(0.0, min(100.0, float(percent or 0.0)))
-                    _peak["bps"] = max(_peak["bps"], parse_speed_bytes_per_second(speed_text))
-                    _row["status"] = f"Downloading {pct:.0f}%"
-                    publish(_row)
-                    self.q.put(("download_progress", (_index + pct / 100.0) * 100.0 / len(plan)))
-                    parts = [f"Test {_index + 1}/6 — {_label}", f"{pct:.1f}%"]
-                    if speed_text:
-                        parts.append(str(speed_text).strip())
-                    if eta_text and str(eta_text).strip() not in {"Unknown", "--:--", "00:00"}:
-                        parts.append(f"This test ETA {str(eta_text).strip()}")
-                    self.q.put(("download_status", " · ".join(parts)))
-
-                try:
-                    # Each pass uses fresh metadata to avoid expired signed URLs.
-                    # yt-dlp receives that metadata directly, so it cannot choose
-                    # or resolve a different format inside the timed transfer.
-                    if index == 0:
-                        fresh_info, fresh_fmt, fresh_extra, probe = info, fmt, extra, first_probe
-                    else:
-                        fresh_info, fresh_extra, _ = resolve_metadata(url, stop_event=stop)
-                        fresh_fmt = format_by_id(fresh_info, format_id)
-                        if fresh_fmt is None or not is_direct_http_format(fresh_fmt) or benchmark_format_identity(fresh_fmt) != baseline_identity:
-                            row["validation_error"] = True
-                            raise RuntimeError(f"Format {format_id} changed or is unavailable after refresh; this pass is not comparable.")
-                        probe = probe_direct_isolated(fresh_info, fresh_fmt, method_dir, stop_event=stop)
-                    check_stop()
-                    if probe[0] != expected:
-                        row["validation_error"] = True
-                        raise RuntimeError(f"The refreshed stream reports {probe[0]:,} bytes instead of {expected:,}.")
-                    if not probe[1]:
-                        raise RuntimeError("The server did not confirm byte-range support; no single-connection fallback is allowed in this matrix.")
-                    row["status"] = "Downloading"
-                    publish(row)
-                    checkpoint()
-                    if method == DOWNLOAD_METHOD_VSC:
-                        if not find_aria2c():
-                            raise RuntimeError("aria2c is unavailable. Run the normal launcher to repair it; this test will not be mislabeled using native fallback.")
-                        metrics = {}
-                        path = _run_video_download_once(
-                            url, method_dir, fresh_extra, force_native=False,
-                            progress_cb=progress, stop_event=stop, format_selector=format_id,
-                            connection_count=connections, resolved_info=locked_metadata(fresh_info, fresh_fmt),
-                            wait_for_stability=False, metrics=metrics,
-                        )
-                        size = int(path.stat().st_size)
-                        elapsed = float(metrics["elapsed_seconds"])
-                        average = size / max(0.001, elapsed)
-                        row.update({"downloader": "yt-dlp + aria2c", "bytes": size,
-                                    "elapsed_seconds": elapsed, "avg_bps": average,
-                                    "peak_bps": max(peak["bps"], average),
-                                    "sampled_peak_connections": metrics.get("sampled_peak_connections")})
-                    else:
-                        path = method_dir / f"source.{str(fresh_fmt.get('ext') or 'mp4').lower()}"
-                        result = omm_style_download_isolated(
-                            fresh_info, fresh_fmt, path, progress_cb=progress, stop_event=stop,
-                            connection_count=connections, probe_result=probe, strict_connections=True,
-                        )
-                        row.update({key: result[key] for key in ("bytes", "elapsed_seconds", "avg_bps", "peak_bps", "connections")})
-                        row["peak_bps"] = max(float(row["peak_bps"]), peak["bps"])
-                        row["downloader"] = "VSC OMM-style fixed direct ranges"
-                    check_stop()
-                    if int(row.get("connections") or 0) != connections:
-                        row["validation_error"] = True
-                        raise RuntimeError("The transport did not honor the requested connection setting.")
-                    if int(row["bytes"]) != expected or path.stat().st_size != expected:
-                        row["validation_error"] = True
-                        raise RuntimeError(f"Incomplete or different stream: expected {expected:,} bytes, got {int(row['bytes']):,}.")
-                    row["status"] = "Verifying content"
-                    publish(row)
-                    self.q.put(("download_status", f"Test {index + 1}/6 — {label} — verifying SHA-256 (not counted in download time)…"))
-                    row["sha256"] = sha256_file(path, stop)
-                    if report.get("reference_sha256") and row["sha256"] != report["reference_sha256"]:
-                        row["validation_error"] = True
-                        raise RuntimeError("The byte count matches, but SHA-256 differs from the earlier download. The stream content is not identical; no new default will be learned.")
-                    report.setdefault("reference_sha256", row["sha256"])
-                    row.update({"success": True, "verified": True, "status": "Verified"})
-                    log(f"Benchmark {index + 1}/6: {label} — {row['bytes']:,} bytes in {row['elapsed_seconds']:.3f}s, {benchmark_rate(row['avg_bps'])} average.")
-                except InterruptedError:
-                    raise
-                except Exception as exc:
-                    row.update({"success": False, "verified": False,
-                                "status": "Invalid" if row.get("validation_error") else "Failed",
-                                "error": safe_error(exc)})
-                    log(f"Benchmark {index + 1}/6 failed: {row['error']}")
-                finally:
-                    # These are isolated test-only directories; normal downloaded
-                    # sources and pre-existing screenshot folders are untouched.
-                    shutil.rmtree(method_dir, ignore_errors=True)
-                    publish(row)
-                    checkpoint()
-                self.q.put(("download_progress", (index + 1) * 100.0 / len(plan)))
-            check_stop()
-            active_row = None
-            report["state"] = "completed"
-        except InterruptedError:
-            if report is not None:
-                report["state"] = "stopped"
-                if active_row is not None and not active_row.get("success"):
-                    active_row.update({"status": "Stopped", "success": False, "error": "Stopped by user."})
-            else:
-                self.q.put(("download_status", "Benchmark stopped before any tests. Previous default unchanged."))
-        except Exception as exc:
-            reason = safe_error(exc)
-            log(f"Download benchmark failed: {reason}")
-            if report is not None:
-                report["state"] = "error"
-                report["error"] = reason
-            else:
-                self.q.put(("download_status", f"Download benchmark failed: {reason}"))
-        finally:
-            if report is not None:
-                for row in report["results"]:
-                    if row["status"] in {"Queued", "Preparing", "Downloading", "Verifying content"} or str(row["status"]).startswith("Downloading "):
-                        row["status"] = "Not run" if row["status"] == "Queued" else "Stopped" if report["state"] == "stopped" else "Failed"
-                    publish(row)
-                report["wall_elapsed_seconds"] = time.monotonic() - suite_started
-                try:
-                    assessment = record_download_benchmark(report)
-                    write_benchmark_report(report_folder, report)
-                    winner = assessment["winner"]
-                    verified = assessment["verified_tests"]
-                    if winner and report["preference_saved"]:
-                        final = f"Benchmark complete — {verified}/6 verified. Learned default: {BENCHMARK_METHOD_LABELS[winner['method']]} at {winner['connections']} connections ({benchmark_rate(winner['avg_bps'])} average)."
-                    elif winner:
-                        final = "Benchmark finished, but the winning preference could not be saved. See the results folder."
-                    else:
-                        state = "stopped" if report["state"] == "stopped" else "failed" if report["state"] == "error" else "finished"
-                        final = f"Benchmark {state} — {verified}/6 verified. {assessment['reason']}"
-                    if report.get("error"):
-                        final += " " + str(report["error"])
-                    comparisons = []
-                    for pair in assessment["comparisons"]:
-                        if pair["winner"]:
-                            comparisons.append(f"{pair['connections']} connections: {BENCHMARK_METHOD_LABELS[pair['winner']]} {pair['speed_ratio']:.2f}× faster")
-                    detail = " · ".join(comparisons)
-                    detail += ("\n" if detail else "") + f"Results saved to: {report_folder}"
-                    if verified < 6 and winner:
-                        detail += "\nSome tests failed; the saved default is the fastest verified successful test."
-                    if not report.get("history_saved"):
-                        detail += "\nPerformance history could not be saved; the CSV/JSON report is still available here."
-                    self.q.put(("benchmark_summary", detail))
-                    self.q.put(("download_status", final))
-                    if report["state"] == "completed":
-                        self.q.put(("download_progress", 100.0))
-                except Exception as exc:
-                    self.q.put(("download_status", f"Benchmark ended, but saving the final report failed: {safe_error(exc)}. Earlier checkpoints may remain in {report_folder}."))
-            if bench_root is not None:
-                shutil.rmtree(bench_root, ignore_errors=True)
-                try:
-                    bench_root.parent.rmdir()
-                except OSError:
-                    pass
-            self.q.put(("download_item", {"id": item.get("id"), "status": previous_status}))
-            self.q.put(("benchmark_done", None))
-
     def start_download(self, all_items=False, targets=None):
         if self.download_running:
             return
@@ -6595,7 +6135,7 @@ class App(tk.Tk):
             return
         self.download_stop_requested.clear()
         snapshots = [copy.deepcopy(item) for item in targets]
-        self._download_run_ids = {item["id"] for item in targets}  # Step 3 waits on these
+        self._download_run_ids = {item["id"] for item in targets}  # Prepare for AI waits on these
         for item in targets:
             item.update(status="Waiting to scan", error="")
         self.download_progress["value"] = 0
@@ -6761,9 +6301,6 @@ class App(tk.Tk):
         return project_dir
 
     def enqueue_capture_item(self, item: dict, automatic: bool, project_dir: Path | None = None, options: dict | None = None):
-        if self.benchmark_running:
-            self.screenshot_status.set("Wait for the download benchmark to finish, or stop it first.")
-            return False
         if item["id"] in self.capture_pending_ids:
             return False
         session = item.get("session")
@@ -6818,9 +6355,6 @@ class App(tk.Tk):
         # Validate both requested jobs before launching either. Transcript-only work
         # intentionally does not validate screenshot schedules or ZIP settings.
         if images:
-            if self.benchmark_running:
-                self.screenshot_status.set("Stop the download benchmark first.")
-                return
             try: self.editor_options()
             except ValueError as exc:
                 self.screenshot_status.set(str(exc)); return
@@ -6842,9 +6376,6 @@ class App(tk.Tk):
         if page and page.busy: page.stop()
 
     def generate_screenshots(self):
-        if self.benchmark_running:
-            self.screenshot_status.set("Wait for the download benchmark to finish, or stop it first.")
-            return
         try:
             options = self.editor_options()
         except ValueError as exc:
@@ -7111,7 +6642,7 @@ class App(tk.Tk):
                         missed = [item for item in self.items
                                   if item["id"] in self._ai_after_download and item["id"] in run_ids]
                         for item in missed:
-                            item["ai_status"] = "Not downloaded — see Step 1"
+                            item["ai_status"] = "Not downloaded — see Download"
                             self._ai_after_download.discard(item["id"])
                         # Waiting for a download that was not part of this run: start it now.
                         later = [item for item in self.items if item["id"] in self._ai_after_download]
@@ -7122,9 +6653,9 @@ class App(tk.Tk):
                             if not self.download_running:
                                 self._ai_after_download.clear()
                                 for item in later:
-                                    item["ai_status"] = "Not downloaded — see Step 1"
+                                    item["ai_status"] = "Not downloaded — see Download"
                         if missed:
-                            self.ai_status.set(f"{len(missed)} video(s) could not be downloaded, so they have no pack. See Step 1 for the reason.")
+                            self.ai_status.set(f"{len(missed)} video(s) could not be downloaded, so they have no pack. See Download for the reason.")
                         elif self._ai_after_download:
                             self.ai_status.set(f"Downloading {len(self._ai_after_download)} more video(s) for their packs…")
                     if not self.ai_pending_ids and not self._ai_after_download:
@@ -7134,51 +6665,28 @@ class App(tk.Tk):
                         missed = [item for item in self.items
                                   if item["id"] in self._find_after_download and item["id"] in finished_run]
                         for item in missed:
-                            self.set_find_state(item["id"], "Not downloaded — see Step 1")
+                            self.set_find_state(item["id"], "Not downloaded — see Download")
                             self._find_after_download.discard(item["id"])
                         # Waiting for a download that was not part of that run: start it now,
-                        # unless Step 1 was just stopped.
+                        # unless Download was just stopped.
                         later = [item for item in self.items if item["id"] in self._find_after_download]
                         if later and self.download_stop_requested.is_set():
                             for item in later:
-                                self.set_find_state(item["id"], "Not downloaded — Step 1 was stopped")
+                                self.set_find_state(item["id"], "Not downloaded — Download was stopped")
                             self._find_after_download.clear()
-                            self.find_status.set(f"{len(later)} video(s) were not downloaded because Step 1 was stopped. "
+                            self.find_status.set(f"{len(later)} video(s) were not downloaded because Download was stopped. "
                                                  "Click Read again to download and read them.")
                         elif later and not self.download_running and not self.find_stop_requested.is_set():
                             self.start_download(targets=later)
                             if not self.download_running:
                                 for item in later:
-                                    self.set_find_state(item["id"], "Not downloaded — see Step 1")
+                                    self.set_find_state(item["id"], "Not downloaded — see Download")
                                 self._find_after_download.clear()
                         if missed:
-                            self.find_status.set(f"{len(missed)} video(s) could not be downloaded, so they were not read. See Step 1 for the reason.")
+                            self.find_status.set(f"{len(missed)} video(s) could not be downloaded, so they were not read. See Download for the reason.")
                     if not self.find_running and not self._find_after_download and not self._find_queue:
                         self.find_stop_btn.configure(state="disabled")
                     self.maybe_finish_find_and_save()
-                    changed = True
-                elif kind == "benchmark_plan":
-                    self.benchmark_results_box.pack(fill="x", pady=(8, 0))
-                    self.benchmark_tree.delete(*self.benchmark_tree.get_children())
-                    self.benchmark_rows = {}
-                    self.benchmark_detail.set("")
-                    self.benchmark_summary.set("Six fresh downloads, run sequentially. No manual connection tuning is needed.")
-                    for row in value:
-                        self.benchmark_rows[row["test_id"]] = dict(row)
-                        self.benchmark_tree.insert("", "end", iid=row["test_id"], values=benchmark_row_values(row))
-                    self.after(150, self.reveal_benchmark_results)
-                elif kind == "benchmark_row":
-                    self.benchmark_rows[value["test_id"]] = dict(value)
-                    if self.benchmark_tree.exists(value["test_id"]):
-                        self.benchmark_tree.item(value["test_id"], values=benchmark_row_values(value))
-                elif kind == "benchmark_folder":
-                    self.benchmark_report_folder = Path(value)
-                    self.benchmark_folder_btn.configure(state="normal")
-                elif kind == "benchmark_summary":
-                    self.benchmark_summary.set(str(value))
-                elif kind == "benchmark_done":
-                    self.benchmark_running = False
-                    self.set_download_busy(False)
                     changed = True
                 elif kind == "playlist_progress":
                     if value["id"] in self._playlist_jobs:
@@ -7485,7 +6993,7 @@ class App(tk.Tk):
             "local_source": not page_url,
         }
         emit("progress", 100)
-        log("\nSTEP 1 COMPLETE")
+        log("\nDOWNLOAD COMPLETE")
         log(f"Video folder: {video_root}")
         log(f"Local source: {source}")
         return session
@@ -7592,7 +7100,7 @@ class App(tk.Tk):
             "local_source": False,
         }
         emit("progress", 100)
-        log("\nSTEP 1 COMPLETE")
+        log("\nDOWNLOAD COMPLETE")
         log(f"Video folder: {video_root}")
         log(f"Source video: {source}")
         return session
@@ -8051,7 +7559,7 @@ class App(tk.Tk):
             try:
                 source.unlink()
                 source_deleted = True
-                log("Deleted source video downloaded during Step 1, as requested.")
+                log("Deleted source video downloaded during Download, as requested.")
             except Exception as exc:
                 log(f"Warning: could not delete source video: {exc}")
         elif not keep_source:

@@ -74,7 +74,7 @@ def split_windows(intervals, maximum=300.0):
 def choose_acquisition(wanted, covered, duration, mode='auto', total_bytes=None, performance=None, limits=None):
     """Cost the missing material. Never promote a long sparse request to full.
 
-    Throughput is only an estimate unless a compatible benchmark is supplied.
+    Throughput is only an estimate unless a saved transfer rate is available.
     Unknown size does not grant permission for a large full-source download.
     """
     if mode not in ('auto','segments','full'):raise ValueError('Choose auto, segments, or full acquisition.')
@@ -128,7 +128,7 @@ def http_seek_options(ffmpeg):
 
 
 def compatible_performance(fmt):
-    """Reuse the existing benchmark file. Full-transfer winners are not range winners."""
+    """Read saved transfer rates from older versions for full downloads only."""
     try:
         import video_screenshot_compiler as core
         history=core.load_performance_history();profiles=history.get('download_profiles') or {}
@@ -137,13 +137,8 @@ def compatible_performance(fmt):
             rate=(row.get('preferred_configuration') or {})
             # Older files have configuration as a string, not a metric object.
             measured=row.get('avg_bps') or (rate.get('avg_bps') if isinstance(rate,dict) else (row.get('configurations',{}).get(str(rate),{}).get('ema_bps')))
-            if not measured:
-                for report in reversed(history.get('download_benchmarks') or []):
-                    if not isinstance(report,dict):continue
-                    winner=(report.get('assessment') or {}).get('winner') or report.get('winner')
-                    if isinstance(winner,dict) and winner.get('method')==row.get('preferred_method'):measured=winner.get('avg_bps');break
             if measured and 0<float(measured)<1e11:
-                return {'full_bytes_per_second':float(measured),'source':'existing full-transfer benchmark; range estimate remains conservative'}
+                return {'full_bytes_per_second':float(measured),'source':'saved full-transfer rate; range estimate remains conservative'}
     except (TypeError,ValueError,KeyError,AttributeError):pass
     return {}
 

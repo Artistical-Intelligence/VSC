@@ -1,32 +1,34 @@
 Video Screenshot Compiler
 ========================
-Build: 2026.12.31.1 — Windows x64 portable release
+Build: 2026.12.31.2 — Windows x64 portable release
 
 Portable ZIP
 ------------
 Extract the complete archive to a short, writable folder on a Windows x64 PC.
 Double-click Run Video Screenshot Compiler.bat inside VSC. Keep _app next to it.
-Python, Tcl/Tk, FFmpeg, FFprobe and the on-screen reader are included.
-Select Later to open without a speech download. Confirm a speech model when
-you want transcription. Downloads and online services require internet access.
+Python, video tools, the on-screen reader and Small Q8 are included.
+Click Use this choice to transcribe offline with Small Q8, or Later to decide
+another time. Larger models, graphics support and online videos use the internet.
 Use a fresh extracted copy when sharing. A used copy contains local settings.
 
 Navigation
 ----------
-Step 1: Video Download.
-Step 2: Generate screenshots, transcripts, or both.
-AI Tasks: Watch Packs, Jobs, Shared media.
-Jobs combines desktop and MCP operations, with task folders and live progress.
-Find on Screen: existing screen-text search.
+1. Add videos in Download. Paste links and click Download All, or load local files.
+2. Choose any task once the video is ready.
+   Create Files saves screenshots, transcripts, or both.
+   Prepare for AI makes watch packs and lets you manage Jobs and Shared media.
+   Search in Video finds words on screen and saves pictures of matching moments.
+
+These are suggested steps. You can open local files directly in Create Files or
+Search in Video, revisit saved searches, and check Jobs at any time.
 AI connection setup: plugin ZIP export, autofill, and the existing connection controls.
 
 Updating
 --------
-Close VSC. Copy the contents of the extracted folder into your existing
-installation and replace program files. Keep your existing folder in place.
-Settings, projects, media, models, credentials and private runtimes are preserved.
-Launch Run Video Screenshot Compiler.bat. The browser helper is unchanged (1.3.0).
-No extension reload or Cloudflare bridge redeployment is required for this update.
+Close VSC. Extract the new release into a fresh folder. Keep the old folder
+and your projects until you have moved everything you need. Use Browse in
+Download to select an existing output folder. Saved screen text indexes in
+older projects are reused in place.
 
 Plugin ZIP setup (new, optional)
 -------------------------------
@@ -53,7 +55,7 @@ import is unavailable or the provider rejects the package.
 
 Generate screenshots and transcripts
 -----------------------------------
-In Step 2, select completed videos and choose Screenshots, Transcript, or both.
+In Create Files, select completed videos and choose Screenshots, Transcript, or both.
 Click Generate selected. Combined work runs in separate local workers.
 Transcript options: source and model. Advanced contains language, names/terms,
 formats, output folder and refresh. Stop stops both generation workers.
@@ -63,7 +65,7 @@ files with an AI. Speech downloads use audio-only streams when needed.
 
 Speech setup
 ------------
-Small Q8 (264 MB) is selected by default on a new installation. Choose Use this
+Small Q8 (264 MB) comes with the Windows ZIP and is selected by default. Choose Use this
 choice to continue without checking the computer. Later postpones speech setup.
 
 Detect and recommend checks this PC's model, processor, graphics and memory
@@ -74,7 +76,7 @@ Graphics acceleration uses an optional third-party Vulkan build from DomoticX.
 Uncheck it to use the official CPU build only. Other engine offers Faster-Whisper
 Turbo with INT8 on the CPU and an optional NVIDIA CUDA setting.
 
-To change the model, open Step 2, select Transcript and click Change…
+To change the model, open Create Files, select Transcript and click Change…
 The app saves a new selection after successful setup. Under Advanced you can
 retry a failed setup or switch off speech detection to process quiet sections.
 Local transcription uses ten-minute audio sections with 12 seconds of overlap.
@@ -128,7 +130,7 @@ Task folders and progress
 New ordinary output defaults to Local output. Saved custom/older paths are kept.
 AI output/jobs/<task>/operations/<operation>/ holds task records, selected frames,
 and exports. Related MCP calls can reuse task_id. New task locations can be changed
-in AI Tasks -> Jobs. Existing folders are not moved. Click Open in a job row to
+in Prepare for AI -> Jobs. Existing folders are not moved. Click Open in a job row to
 open its task folder. Desktop jobs retain their normal outputs; their task record
 records those locations. Counts show available images (new and reused separately),
 not fabricated download-byte totals. Unknown totals remain unknown.
@@ -173,78 +175,9 @@ requests speech fallback. Installing the model does not authorize every request
 to download audio. Local media stays private until explicitly shared.
 The AI Watch Packs checkbox uses your selected speech engine
 for already-local audio. URL-only Watch Packs keep their existing acquisition
-rules; use Step 2 transcripts for standalone URL/audio transcription.
+rules; use Create Files transcripts for standalone URL/audio transcription.
 
-One-click benchmark
--------------------
-Select one YouTube row on Step 1 and click "Benchmark YouTube Download" ONCE.
-The app automatically redownloads the same 720p format six times:
-
-  Configured connections      VSC / aria2       OMM-style
-  4                           one full pass    one full pass
-  8                           one full pass    one full pass
-  16                          one full pass    one full pass
-
-The six tests run ONE AFTER ANOTHER, not simultaneously. They always use fresh
-isolated files regardless of the "Redownload existing sources" checkbox. There
-is no connection-setting step and no need to manually restart between tests.
-The method order alternates between count pairs; repeat sweeps reverse the count
-order and swap the paired order. One pass per configuration is still a single
-measurement, not a statistical guarantee for all future downloads.
-
-The table shows configured connections, status, exact bytes, elapsed seconds,
-average throughput, and reported peak. Average/peak rates in this table use
-MiB/s. The JSON/CSV keep exact bytes and bytes/second values. Configured counts
-are not a claim that that many network sockets were active at every instant.
-Any sampled aria2 connection readout is retained separately in JSON, when shown.
-
-Each test uses the same format ID, height, frame rate, codec, and container.
-Metadata refresh and range probing happen outside the timed transfer. Both
-methods' timed runs include their downloader process startup; file-stability
-waiting and SHA-256 content verification are excluded. Peaks use the individual
-downloaders' progress samples, so average throughput is used to rank the tests.
-
-The winner saves BOTH method and connection count for matching YouTube format
-profiles and the corresponding codec/container family. Normal downloads then
-use that saved combination. Old method-only benchmark history remains readable;
-older screenshot timing history is retained as well.
-
-Results are checkpointed after every test in the chosen output folder:
-  Download Benchmarks/<timestamp - video ID>/results.json
-  Download Benchmarks/<timestamp - video ID>/results.csv
-Use "Open results folder" below the table to find this run's report. Temporary
-benchmark video copies are deleted after each test; ordinary downloaded videos
-and screenshot files are not touched. Expect roughly six times the selected
-720p format's size in network traffic, plus any retries and protocol overhead.
-Only one temporary video copy is needed at a time.
-
-Tests never silently switch to another downloader or connection count. A failed
-test is recorded and the remaining tests continue. A same-count comparison of
-both methods must succeed, and all successful transfers must match the same
-complete bytes and SHA-256 before a fastest configuration can be learned. When
-some tests fail, the report explicitly identifies the fastest successful result,
-not a complete six-way winner. A byte/content/format mismatch or interrupted
-suite leaves the previous preference unchanged.
-
-Stop cancels the active benchmark subprocess, including a stalled probe or
-transfer, and skips the remaining tests. Finished results remain in the report.
-Finish or stop screenshot work before benchmarking; new screenshot jobs are
-blocked during the sweep to avoid CPU/disk contention. Pause unrelated network
-traffic for a cleaner measurement.
-
-The benchmark requires a direct 720p format with byte-range support and a working
-aria2c installation for VSC tests. Use the normal launcher to repair private
-runtime dependencies when needed. "OMM-style" is VSC's self-contained range
-implementation, not an invocation of the separate OMM application.
-
-Interface
----------
-The app stays in one main window and does not show a tab strip. Use the four
-navigation buttons at the top: "Step 1 - Video Download",
-"Step 2 - Generate", "AI - Watch Packs" and
-"Step 4 - Find on Screen". No avoidable popup window is used.
-
-Videos & Downloads — Part 1
+Download
 ----------------------------
 - "Paste URL(s)" opens an inline paste field. Click the same button again after
   pasting to add the URLs.
@@ -284,26 +217,19 @@ Videos & Downloads — Part 1
 - "Load Existing Video(s)" opens the normal file picker so one or more already
   downloaded video files can be selected directly. Local videos are used in place
   and are not downloaded or copied first. After selection they are validated/probed
-  automatically and appear in Step 2 as soon as they are ready; no Download click is
+  automatically and appear in Create Files as soon as they are ready; no Download click is
   required for an already-downloaded local file.
 - Plain row clicks select/deselect rows. Ctrl-click and Shift-click retain their
   normal multi-selection behavior.
 - "Select all / none" is one toggle button. "Delete selected" removes queue rows
   without deleting downloaded media or screenshot output.
 - The output folder, separate/shared project mode, project name, and source reuse
-  setting remain in Part 1.
+  setting remain in Download.
 - "Download Selected" processes the selected rows; selecting every row therefore
   processes the entire queue.
-- "Scan and Download All" scans every queued video before downloads begin. The
+- "Download All" scans every queued video before downloads begin. The
   scan collects title/duration and available FPS/resolution metadata, updates the
   per-video screenshot estimate, and updates the combined screenshot estimate.
-- "Benchmark YouTube Download" runs the automatic 4/8/16 connection sweep
-  described above. One click starts all six fresh downloads and learns the fastest
-  verified method AND connection count. Results remain visible below the progress
-  bar and are saved in the output folder.
-- Normal downloads honor the learned configuration. If an OMM-style learned path
-  later fails, VSC falls back to its normal yt-dlp/aria2 path. Normal VSC downloads
-  still retain native fallback; benchmark tests deliberately do not use it.
 - Batch metadata scans use a small parallel worker pool so long URL lists do not
   spend unnecessary time resolving videos one at a time.
 - Download rows now change from Scanning to Downloading to Ready instead of
@@ -322,16 +248,16 @@ Videos & Downloads — Part 1
 - Stop requests terminate an active download subprocess without waiting for its
   next progress update, and stop further download queue work.
 
-Screenshots — Part 2
+Create Files — Screenshots
 --------------------
-- Successfully downloaded or validated videos appear on Step 2 as soon as they
+- Successfully downloaded or validated videos appear on Create Files as soon as they
   are ready, even while later videos are still downloading.
-- "Load Video(s)…" on Step 2 adds video files from this computer for
+- "Load Video(s)…" on Create Files adds video files from this computer for
   screenshots only. They are checked, then selected and ready to generate; they
-  never appear in the Step 1 download list or its estimates and are never
+  never appear in the Download list or its estimates and are never
   downloaded. "Remove Loaded" takes selected ones off the list (the files are
-  not deleted); videos from Step 1 are removed in Step 1. Loading the same file
-  in Step 1 later moves it into the Step 1 list too, without a duplicate. If
+  not deleted); videos from Download are removed in Download. Loading the same file
+  in Download later moves it into the Download list too, without a duplicate. If
   "Create screenshots ... for all completed videos" is ticked, loaded videos
   start automatically like any other ready video (in one-project mode their
   project ZIP is finished once they are checked; before, local videos waited
@@ -375,7 +301,7 @@ Screenshots — Part 2
   actual capture timestamps are recorded in timestamps.csv.
 - Schedule settings and the FFmpeg worker setting are remembered between runs.
 - "Generate screenshots" applies the current settings to the videos selected on
-  Step 2.
+  Create Files.
 - "Create screenshots with these settings for all completed videos" is an
   automatic mode. When enabled, each newly completed download is queued for
   screenshots using the settings active when that video becomes ready.
@@ -406,7 +332,7 @@ Schedule offsets
 
 ZIP parts (optional)
 --------------------
-- Step 2 has a "ZIP output" box: "Save only as ZIP parts, each at most [500] [MB]".
+- Create Files has a "ZIP output" box: "Save only as ZIP parts, each at most [500] [MB]".
   The unit can be MB, GB, or files (1 MB = 1,000,000 bytes). It is off by
   default, and the choice is remembered between runs.
 - When it is on, each screenshot run is saved ONLY as ZIP parts; no unzipped
@@ -429,25 +355,25 @@ ZIP parts (optional)
   and elapsed time, then a file count while the unzipped copy is removed.
 - With the option off nothing changes: each run keeps its folder plus one ZIP.
 - The box also shows the expected output size for the videos selected in
-  Step 2: the screenshot count times the size of a few sample screenshots from
+  Create Files: the screenshot count times the size of a few sample screenshots from
   each video (taken a few seconds after a video is selected), plus the index
   files. With ZIP parts on it also gives about how many parts; with them off it
   counts both the screenshot folders and their ZIPs. After a video has had
   screenshots made, its real average screenshot size is used instead. Actual
   sizes vary with what is on screen.
 
-AI Watch Pack — Step 3
+Prepare for AI — Watch packs
 ----------------------
-Claude and ChatGPT chats can't open a YouTube link and watch it. AI -> Watch Packs turns
+Prepare for AI -> Watch packs turns
 each video into a pack they can read in an ordinary chat (web, desktop or phone):
 the video's details (title, channel, date, link, chapters, description, YouTube's
 "most replayed" moments) and its timestamped transcript, plus key frames picked
 where the picture changes. No API keys, extensions or agent apps are needed.
 
 Quick use:
-  1. Step 1: paste links or a playlist (or load video files).
-  2. AI -> Watch Packs: the videos are listed and selected; click "Make AI packs for
-     selected". Videos not downloaded yet are downloaded first with the Step 1
+  1. Download: paste links or a playlist (or load video files).
+  2. Prepare for AI -> Watch packs: the videos are listed and selected; click "Make AI packs for
+     selected". Videos not downloaded yet are downloaded first with the Download
      settings (720p or 1080p is plenty for packs and downloads faster).
   3. Upload:
      Claude  — drag the video's "for Claude" PDF into the chat and ask.
@@ -479,8 +405,8 @@ Settings (remembered between runs):
   the pack says so.
 - Make: Claude PDF / ChatGPT images + transcript / Full-size frames — untick what
   you don't use.
-- "Make packs automatically for every video that finishes downloading in Step 1"
-  works like Step 2's automatic screenshots.
+- "Make packs automatically for every video that finishes downloading in Download"
+  works like Create Files's automatic screenshots.
 
 What is in a pack (Output folder\AI Packs\<title> [id]):
 - "<title> - for Claude.pdf": page 1 has the details and a short guide for the
@@ -499,9 +425,9 @@ What is in a pack (Output folder\AI Packs\<title> [id]):
 - "frames": every chosen frame, full size (up to 2560 px on the long side).
 - Transcript only: one "<title> - transcript (for Claude or ChatGPT).txt".
 A pack is never overwritten: making it again creates "<title> [id] (2)".
-Double-click a finished row in AI -> Watch Packs to open its pack folder.
+Double-click a finished row in Prepare for AI -> Watch packs to open its pack folder.
 
-Find on Screen — Step 4
+Search in Video
 -----------------------
 For long videos such as full game walkthroughs: find every moment a piece of
 text is shown (a skill's description when the player hovers over it, an item,
@@ -512,13 +438,13 @@ that, searching every video read so far takes about a second, however many
 hours they hold.
 
 Quick use:
-  1. Add the videos: links or a playlist in Step 1, or "Load Video(s)…" on
-     Step 4 for video files you already have (also listed in Steps 2 and 3,
-     like videos loaded in Step 2; "Remove Loaded" takes them off the list).
-  2. Step 4: select them, type what to look for (one search per line; paste a
+  1. Add the videos: links or a playlist in Download, or "Load Video(s)…" on
+     Search in Video for video files you already have (also listed in Create Files and Prepare for AI,
+     like videos loaded in Create Files; "Remove Loaded" takes them off the list).
+  2. Search in Video: select them, type what to look for (one search per line; paste a
      whole list of skill names to look for all of them at once) and click
      "Find and save". It reads the videos that aren't read yet (videos not
-     downloaded yet are downloaded first with the Step 1 settings; leave it
+     downloaded yet are downloaded first with the Download settings; leave it
      running, overnight for many long videos), then saves the best 3 different
      results for each line by itself: full-size screenshots, results.txt and
      the "for Claude" PDF. All results still appear in the list.
@@ -558,10 +484,10 @@ Settings (remembered between runs):
   card on Windows) is tested for decoding the video and for finding text, and
   used only where it gives the same result and is clearly faster. The line
   under the progress bar says what is used.
-- "Read automatically every video as soon as it is ready (from Step 1, or
-  loaded here)": each video downloaded or loaded in Step 1, or loaded with
-  Step 4's Load Video(s), is read as soon as it is ready. Videos loaded in
-  Step 2 for screenshots are not.
+- "Read automatically every video as soon as it is ready (from Download, or
+  loaded here)": each video downloaded or loaded in Download, or loaded with
+  Search in Video's Load Video(s), is read as soon as it is ready. Videos loaded in
+  Create Files for screenshots are not.
 
 Reading time, stopping and resuming:
 - Each video is read once. The time depends on the PC and the video: the
@@ -580,7 +506,7 @@ Reading time, stopping and resuming:
   video, add it again from its new place: it shows as read and is not read
   again. A renamed video is read again.
 
-What is saved (Output folder\Find on Screen):
+What is saved (Output folder\Search in Video):
 - Index\<title> [code]: what was read from each video (much smaller than the
   video). Searching uses it, so keep it.
 - Results\<search> - <date time>: "screenshots" (full-size PNG files named by
@@ -590,7 +516,7 @@ What is saved (Output folder\Find on Screen):
   Claude.pdf" (its pictures are smaller copies, so each PDF stays under
   Claude's 30 MB upload limit; more than 90 results, or about 24 MB, go into
   parts). problems.txt lists anything that could not be saved.
-- Videos added with Step 4's Load Video(s) also get a small "<title> [code]"
+- Videos added with Search in Video's Load Video(s) also get a small "<title> [code]"
   folder in the Output folder, like videos loaded in Steps 1 and 2 (the video
   itself is not copied).
 - Text for AI\<date time> - <n> videos: "Save on-screen text for AI" writes
@@ -609,7 +535,7 @@ Limits:
   are read less reliably; 720p or higher is best.
 - Text in English and other Latin-alphabet languages, Chinese and Japanese is
   read; Korean is not.
-- Find on Screen needs 64-bit Windows on an Intel or AMD processor (most PCs;
+- Search in Video needs 64-bit Windows on an Intel or AMD processor (most PCs;
   not Windows on ARM). If the text reader cannot be installed or started, the
   status line says why (for example, Microsoft's Visual C++ Redistributable,
   which most PCs already have, is needed).
@@ -619,7 +545,7 @@ Screenshot estimates and ETA
 - Scan metadata is used before download whenever possible, so screenshot counts
   can be calculated for the whole queue without waiting for every source video to
   finish downloading.
-- Step 2 shows both a queue-wide estimate and an estimate for the currently
+- Create Files shows both a queue-wide estimate and an estimate for the currently
   selected ready videos.
 - During screenshot generation, the ETA is recalculated live from observed
   progress.
@@ -661,18 +587,23 @@ Screenshot progress
 
 Runtime
 -------
-The portable package includes its own tools. It skips the source launcher's
-dependency installation and daily update. Use a new release to update them.
+The portable launcher checks file names and sizes on this computer. It does
+not update a complete installation. Keep the original ZIP beside the extracted
+folder for offline repairs. If a file is missing or truncated and no local
+copy is available, VSC fetches the affected dependency and checks its hash.
+If Python itself cannot start, a fresh extraction or internet access is needed.
+If the launcher or its repair files are missing, extract the complete ZIP again.
+Use a new release to update the tools.
 These setup notes describe the source distribution.
 - yt-dlp and FFmpeg support are kept in the program's private environment.
-- Pillow and fpdf2 (pictures and PDFs for Step 3) are installed there too, plus the
+- Pillow and fpdf2 (pictures and PDFs for Prepare for AI) are installed there too, plus the
   optional uharfbuzz (correct Arabic, Hebrew, Indic and Thai text in the PDF). They
   are installed separately from yt-dlp, so they can never hold back its update; if
   they are missing when a pack is made, the program installs them once by itself.
-- The Step 4 text reader (RapidOCR 3.10.0 with its built-in PP-OCR models, on ONNX
+- The Search in Video text reader (RapidOCR 3.10.0 with its built-in PP-OCR models, on ONNX
   Runtime; the DirectML build on Windows, so the graphics card can help) is
   installed there once and then kept as it is, separately from yt-dlp. If it is
-  missing or damaged when Step 4 reads, the program installs or repairs it by
+  missing or damaged when Search in Video reads, the program installs or repairs it by
   itself.
 - Deno/EJS support is retained for current YouTube extraction compatibility.
 - Ambient yt-dlp config files and third-party yt-dlp plugins are ignored so they

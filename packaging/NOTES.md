@@ -1,9 +1,11 @@
-**Download the Windows x64 ZIP in Assets.** GitHub also lists two source archives that do not include the runtime.
+**Download the Windows x64 ZIP under Assets** for the complete app. GitHub’s source archives are for developers.
 
-1. Choose **Extract All** and use a writable folder with a short path.
-2. Open the extracted **VSC** folder and double-click **Run Video Screenshot Compiler.bat**.
-3. Choose **Later** to open without a speech download, or select the model you want.
+1. Choose **Extract All** and open the **VSC** folder.
+2. Double-click **Run Video Screenshot Compiler.bat**. No separate Python installation is needed.
+3. Keep **Small Q8** selected and click **Use this choice** to transcribe locally, or choose **Later**.
 
-Includes Python 3.12 with Tcl/Tk, FFmpeg, FFprobe, the downloader, PDF tools, and RapidOCR 3.10.0 with PP-OCRv6 Small. Local video capture and screen text reading work without installing another program. Internet access is needed for online videos, external services and initial downloads of selected speech models. The optional Vulkan build comes from DomoticX.
+Start in **Download** for video links and playlists. **Download All** checks the list automatically. Then choose **Create Files**, **Prepare for AI** or **Search in Video** in any order. Local files and saved searches can skip the download.
 
-The package is for Windows x64. Keep the entire extracted folder together. Share the original ZIP. A used copy can contain private data. The SHA-256 checksum is supplied alongside it.
+The ZIP includes Python, video and PDF tools, RapidOCR 3.10.0 with PP-OCRv6 Small, whisper.cpp for CPU, Small Q8 and the speech filter. A complete installation can process local media offline. The launcher reuses installed files and checks for missing dependencies. Keep the original archive for repairs. Online videos, optional larger models, Vulkan graphics support and external connections need internet access. The optional Vulkan build comes from DomoticX.
+
+Extract updates to a fresh folder. Share only the original ZIP. A used copy can contain private data. The SHA-256 checksum is included under Assets.

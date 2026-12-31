@@ -21,7 +21,7 @@ def inspect_bundle():
             seen.add(name.casefold())
             relative = name[4:]
             if relative not in META['source'] and relative!='START HERE.txt' and not relative.startswith(
-                    ('_app/notices/','_app/tools/','_app/python/')):
+                    ('_app/notices/','_app/tools/','_app/python/','_app/whisper-native/')):
                 raise ValueError('Unexpected application file '+name)
             data = hashlib.sha256()
             with archive.open(item) as src:
@@ -35,6 +35,10 @@ def inspect_bundle():
                      'Lib/site-packages/rapidocr/models/PP-OCRv6_det_small.onnx',
                      'Lib/site-packages/rapidocr/models/PP-OCRv6_rec_small.onnx']:
             archive.getinfo('VSC/_app/python/'+name)
+        for name in ['ggml-small-q8_0.bin','ggml-silero-v6.2.0.bin','cpu-b5907/whisper-cli.exe',
+                     'cpu-b5907/whisper.dll','cpu-b5907/ggml.dll','cpu-b5907/ggml-base.dll','cpu-b5907/.complete']:
+            archive.getinfo('VSC/_app/whisper-native/'+name)
+        archive.getinfo('VSC/_app/notices/portable-files.json')
         if archive.comment or value.hexdigest() != META['payload_sha256']:
             raise ValueError('Release payload mismatch')
     print('Payload and CRC checks passed for', len(seen),'entries',flush=True)
@@ -64,7 +68,25 @@ from pathlib import Path
 import importlib.metadata as md,sys,subprocess,ctypes
 import cv2,numpy,shapely,pyclipper,yaml,PIL,rapidfuzz,fpdf,websocket,yt_dlp,curl_cffi
 import video_screenshot_compiler as core
-from vsc_mcp import BUILD
+from vsc_mcp import BUILD, native_speech as native
+from speech_models import DEFAULT_MODEL
+import portable_repair
+def reject_download(*args,**kwargs):
+    raise AssertionError('Unexpected network request during offline checks')
+root = Path.cwd()
+portable_repair.repair(root.parent, reject_download)
+native.urlopen = reject_download
+assert DEFAULT_MODEL == 'small-q8'
+assert native.ready(root, DEFAULT_MODEL)
+assert native.install(root, DEFAULT_MODEL, 'cpu', print, None) == 'cpu'
+exe, model, vad = native.where(root, DEFAULT_MODEL)
+native._check_engine(exe.parent)
+subprocess.run([core.find_ffmpeg(),'-loglevel','error','-f','lavfi','-i','anullsrc=r=16000:cl=mono',
+                '-t','2','-c:a','pcm_s16le','quiet.wav'],check=True)
+subprocess.run([exe,'-m',model,'-f','quiet.wav','-l','en','-ng','-t','2','-oj','-of','quiet'],
+               check=True,timeout=70)
+assert (root/'quiet.json').is_file()
+print('Bundled CPU model opened and processed local audio without setup downloads.',flush=True)
 assert md.version('rapidocr') == '3.10.0'
 assert md.version('onnxruntime-directml') == '1.24.4'
 assert sys.version_info[:2] == (3,12)
@@ -84,10 +106,35 @@ assert cv2.imread('sample.png').shape[:2] == (240,320)
 window=core.App()
 window.update_idletasks()
 assert hasattr(window,'transcript_page') and hasattr(window,'mcp_page')
+assert [b.cget('text') for b in (window.step1_nav,window.step2_nav,window.step3_nav,window.step4_nav)] == [
+    'Download','Create Files','Prepare for AI','Search in Video']
+assert window.download_all_btn.cget('text') == 'Download All'
+window.geometry('840x620')
+for number in (4,2,3,1):
+    window.show_step(number)
+    window.update_idletasks()
+    assert window.notebook.index('current') == number-1
+    assert window.step4_nav.winfo_width() >= window.step4_nav.winfo_reqwidth()
 window.destroy()
 print('Windows app, private runtime, tools and screenshot passed',flush=True)
 """
     subprocess.run([py,'-c',script],cwd=app,env=env,check=True,timeout=130)
+    # Exercise restoration from a nearby release ZIP before the real first launch.
+    tool = app/'tools'/'aria2c.exe'
+    before = digest(tool)
+    tool.unlink()
+    copy = folder.parent / TARGET.name
+    try:
+        os.link(TARGET, copy)
+    except OSError:
+        import shutil
+        shutil.copyfile(TARGET, copy)
+    try:
+        subprocess.run([py,'-I','-S',app/'portable_repair.py'],cwd=app,env=env,check=True,timeout=60)
+        assert digest(tool) == before
+    finally:
+        copy.unlink()
+    print('Recovered missing downloader from the original archive.',flush=True)
     # Use the real batch entry point with only Windows on PATH. The first model
     # choice dialog proves that the launcher reached a live application window.
     launcher = folder/'Run Video Screenshot Compiler.bat'

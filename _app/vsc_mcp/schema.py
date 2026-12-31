@@ -41,7 +41,7 @@ TOOLS=[
  tool('get_frame','Return actual JPEG image content for 1–6 frame_ids produced by watch_video/get_video_frames. No download and no OCR. Use before making visual claims. Reads only managed frame cache, never arbitrary files.',
       {'frame_ids':array({'type':'string','pattern':r'^f_[a-f0-9]{32}$'},6,1),
        'max_width':integer(320,2560,1600)},['frame_ids']),
- tool('find_on_screen','Search existing shared Step 4 OCR indexes. By default performs NO new OCR and no media downloads. build_index=true explicitly requests local OCR and requires selected sources; a slow full scan may result. OCR text is imperfect, so verify important matches with get_video_frames/get_frame.',
+ tool('find_on_screen','Search existing shared Search in Video OCR indexes. By default performs NO new OCR and no media downloads. build_index=true explicitly requests local OCR and requires selected sources; a slow full scan may result. OCR text is imperfect, so verify important matches with get_video_frames/get_frame.',
       {'sources':array(SOURCE,20),'queries':array({'type':'string','minLength':1,'maxLength':200},20,1),
        'build_index':BOOL,'fuzzy':BOOL,'interval':{'type':'number','minimum':.25,'maximum':10,'default':1},
        'limit':integer(1,100,30)},['queries'],open_world=True),

@@ -17,7 +17,7 @@ def app(images=True,transcript=False,valid=True,selected=True,transcript_ok=True
     def validate():
         calls.append('validate')
         if not valid: raise ValueError('Invalid screenshot schedule')
-    a=SimpleNamespace(generate_images=Var(images),generate_transcripts=Var(transcript),screenshot_status=Var(),benchmark_running=False)
+    a=SimpleNamespace(generate_images=Var(images),generate_transcripts=Var(transcript),screenshot_status=Var())
     a.selected_ready_items=lambda: [{'id':'one','session':{'source':'local.mp4'}}] if selected else []
     a.editor_options=validate
     a.generate_screenshots=lambda:calls.append('screenshots')

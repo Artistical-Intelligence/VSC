@@ -1680,7 +1680,7 @@ def build_pack(job: dict, emit=None, stop_event=None) -> dict:
     want_frames = plan is not None and source is not None and (options["claude_pdf"] or options["chatgpt"]
                                                                or options["frames"])
     if plan is not None and source is None:
-        raise RuntimeError("This video has not been downloaded yet. Download it in Step 1, or choose "
+        raise RuntimeError("This video has not been downloaded yet. Download it in Download, or choose "
                            "'Transcript only'.")
     if want_frames:
         ensure_libraries()
@@ -1737,7 +1737,7 @@ def build_pack(job: dict, emit=None, stop_event=None) -> dict:
                 except Exception as exc:
                     warnings.append(f"Local speech: {str(exc)[:200]}")
             else:
-                warnings.append("Local speech was selected, but no local media is available. Download in Step 1 first; no audio was downloaded by the pack builder.")
+                warnings.append("Local speech was selected, but no local media is available. Download in Download first; no audio was downloaded by the pack builder.")
         if not cues:
             transcript_label = ""  # a caption file with no speech in it is not a transcript
         chunks = chunk_cues(cues)
