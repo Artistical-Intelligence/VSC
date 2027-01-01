@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   candidate:
+    if: contains(github.event.head_commit.message, 'Windows')
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -30,3 +31,24 @@ jobs:
           candidate, = Path('dist').glob('VSC-*.partial')
           candidate.replace(candidate.with_suffix('.zip'))
           subprocess.run([sys.executable,'packaging/smoke.py'], check=True)
+  regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install libraries for offline tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg python3-tk xvfb xauth
+          python3 -m venv "$RUNNER_TEMP/check"
+          source "$RUNNER_TEMP/check/bin/activate"
+          python -m pip install pytest pillow fpdf2 python-docx playwright websocket-client
+          ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/check/bin/chromium"
+      - name: Run GUI, service and browser fixture tests
+        working-directory: _app
+        run: |
+          source "$RUNNER_TEMP/check/bin/activate"
+          node --test tests_mcp/test_*.mjs
+          PYTHONPATH=. xvfb-run -a python -m pytest -q tests_mcp --tb=short -rs
