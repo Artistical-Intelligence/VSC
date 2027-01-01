@@ -527,8 +527,6 @@ class ConnectionPage:
                     try:done(value)
                     except Exception as exc:self.detail.set(public_error(exc))
         except queue.Empty:pass
-        app.ai_sections.add(self.holder,text='Connection setup')
-        app.ai_sections.bind('<<NotebookTabChanged>>',self.refresh_section,add='+')
         self.app.after(150,self.pump)
 
     def refresh(self):

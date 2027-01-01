@@ -180,7 +180,10 @@ assert [window.ai_sections.tab(tab,'text') for tab in window.ai_sections.tabs()]
 assert window.mcp_page.holder.master is window.ai_sections
 assert not window.generate_packs.get() and not window.pack_options.winfo_manager()
 failures = []
-window.report_callback_exception = lambda kind, value, tb: failures.append(str(value))
+def record_error(kind, value, tb):
+    import traceback
+    failures.append(''.join(traceback.format_exception(kind,value,tb)))
+window.report_callback_exception = record_error
 import time
 window.geometry('840x620')
 window.update()

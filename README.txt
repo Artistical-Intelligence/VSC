@@ -178,7 +178,7 @@ MCP evidence permissions
 Transcript-only MCP requests remain captions-only unless the assistant explicitly
 requests speech fallback. Installing the model does not authorize every request
 to download audio. Local media stays private until explicitly shared.
-Under Create Files → AI packs, enable "Use Whisper when captions are absent"
+Under Create Files → AI packs, enable "Use Whisper for local videos without captions"
 to transcribe audio already on this computer with the selected speech engine.
 For standalone URL or audio transcription, use Create Files → Transcript.
 

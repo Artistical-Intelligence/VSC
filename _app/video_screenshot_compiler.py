@@ -4167,7 +4167,8 @@ class App(tk.Tk):
         self.settings["ai_pack"] = self.ai_options()
         save_settings(self.settings)
         if self.ai_auto.get():
-            self.ai_stop_requested.clear()
+            if self.ai_stop_requested.is_set():
+                self.ai_stop_requested = threading.Event()
             self.ai_status.set("Automatic packs on: each video that finishes downloading in Download gets a pack.")
         else:
             self.ai_status.set("Automatic packs off.")
@@ -4296,6 +4297,9 @@ class App(tk.Tk):
         if not selected:
             self.ai_status.set("Select one or more videos first. Add videos in Download.")
             return
+        if all(item["id"] in self.ai_pending_ids or item["id"] in self._ai_after_download for item in selected):
+            self.ai_status.set("The selected videos are already queued for AI packs.")
+            return
         try:
             if options is None:
                 options = self.validate_pack_options()
@@ -4304,9 +4308,8 @@ class App(tk.Tk):
         except (OSError, ValueError) as exc:
             self.ai_status.set(str(exc))
             return
-        if not generation:
-            self._ai_task_id = task_id
-        self.ai_stop_requested.clear()
+        if self.ai_stop_requested.is_set():
+            self.ai_stop_requested = threading.Event()
         queued, to_download, skipped, busy = 0, [], 0, 0
         for item in selected:
             if item["id"] in self.ai_pending_ids or item["id"] in self._ai_after_download:
@@ -4323,6 +4326,7 @@ class App(tk.Tk):
         if queued:
             parts.append(f"Making {queued} pack(s)")
         if to_download:
+            self._ai_task_id = task_id
             for item in to_download:
                 item["ai_status"] = ""
             self._ai_after_download.update(item["id"] for item in to_download)
@@ -4352,8 +4356,8 @@ class App(tk.Tk):
         if wanted or self.ai_auto.get():
             if self.ai_auto.get() and not wanted and self.ai_stop_requested.is_set():
                 return
-            if wanted:
-                self.ai_stop_requested.clear()
+            if wanted and self.ai_stop_requested.is_set():
+                self.ai_stop_requested = threading.Event()
             try:
                 options = self.validate_pack_options()
             except (OSError, ValueError) as exc:
