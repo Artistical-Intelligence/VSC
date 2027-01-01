@@ -175,7 +175,7 @@ class Jobs:
                         if shutil.disk_usage(state_root()).free < 512*1024**2:
                             resource_error='Stopped: less than 512 MiB free disk space. Original files are untouched.'
                         elif managed_bytes() > config()['media_cache_gb']*1024**3:
-                            resource_error='Stopped: managed media cache exceeds its limit. Clear the derived cache from AI connection.'
+                            resource_error='Stopped: managed media cache exceeds its limit. Open AI → Jobs → Clear cache.'
                         if resource_error:
                             stop.set();kill_owned_tree(proc);break
                     if stop.wait(.15) or time.monotonic()>deadline:

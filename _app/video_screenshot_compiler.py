@@ -40,7 +40,7 @@ import download_policy as policy
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = Path(__file__).resolve().parent
-APP_BUILD = "2026.12.31.3"
+APP_BUILD = "2027.01.01.1"
 DEFAULT_OUTPUT = APP_ROOT / "Local output"
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts"}
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -2067,7 +2067,7 @@ def run_sequential_screenshot_capture(
         "-map", "0:v:0",
         "-an", "-sn", "-dn",
         "-vf", vf,
-        "-vsync", "vfr",
+        *ai_pack._sync_args(ffmpeg, "vfr"),
         "-c:v", "mjpeg",
         "-q:v", "2",
         "-threads", str(encoder_threads),
@@ -2278,7 +2278,7 @@ def extract_dense_segment(
         "-an", "-sn", "-dn",
         "-vf", vf,
         "-frames:v", str(count),
-        "-vsync", "vfr",
+        *ai_pack._sync_args(ffmpeg, "vfr"),
         "-c:v", "mjpeg",
         "-q:v", "2",
         "-threads", str(max(1, int(encoder_threads))),
@@ -2744,7 +2744,7 @@ def capture_scheduled_range(
     cmd = [ffmpeg_command, "-hide_banner", "-loglevel", "info",
            "-nostats", "-y", "-copyts", "-ss", f"{seek:.9f}",
            "-t", f"{max(span, 0.000001):.9f}", "-threads", str(decoder_threads), "-i", str(source),
-           "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", vf, "-vsync", "0",
+           "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", vf, *ai_pack._sync_args(ffmpeg),
            "-c:v", "mjpeg", "-q:v", "2", "-threads", str(encoder_threads),
            str((segment_dir / "raw_%07d.jpg").resolve())]
     cmd[cmd.index("-i") + 1] = str(source.resolve())
@@ -2929,7 +2929,7 @@ def run_scheduled_screenshot_capture(
         "-hide_banner", "-loglevel", "info", "-nostats", "-y", *input_limit,
         "-threads", str(max(1, decoder_threads)),
         "-i", str(source.resolve()), "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", vf,
-        "-vsync", "0", "-c:v", "mjpeg", "-q:v", "2",
+        *ai_pack._sync_args(ffmpeg), "-c:v", "mjpeg", "-q:v", "2",
         "-threads", str(max(1, encoder_threads)), str(pattern),
     ]
     log("Capture engine: one FFmpeg decode for all screenshot schedules; exact overlaps are saved once.")
@@ -3495,6 +3495,9 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"Video Screenshot Compiler — {APP_BUILD}")
+        icon = APP_DIR / "browser-helper/extension/icons/48.png"
+        if icon.is_file():
+            self.iconphoto(True, tk.PhotoImage(file=str(icon)))
         self.resizable(True, True)
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         self.geometry(f"{min(1280, max(840, int(sw * .88)))}x{min(920, max(620, int(sh * .88)))}")
@@ -3527,6 +3530,8 @@ class App(tk.Tk):
         self.ai_requests: queue.Queue = queue.Queue()
         self.ai_pending_ids: set[str] = set()
         self.ai_running = False
+        self.generation_pack_ids: set[str] = set()
+        self.generation_pack_stop = threading.Event()
         self.ai_stop_requested = threading.Event()
         self._ai_after_download: set[str] = set()  # make a pack once Download has downloaded these
         self._ai_seen_ids: set[str] = set()
@@ -3559,12 +3564,12 @@ class App(tk.Tk):
         self.navbar = nav
         # These are suggested stages. Local files and existing indexes can start at any task.
         # Align both headings with their buttons and reserve a full column for each task.
-        for col in (0, 2, 3, 4):
+        for col in (0, 2, 3, 5):
             nav.columnconfigure(col, pad=6)
-        nav.columnconfigure(5, weight=1)
+        nav.columnconfigure(4, weight=1)
         ttk.Label(nav, text="1. Add videos").grid(row=0, column=0, sticky="w", pady=(0, 3))
         ttk.Label(nav, text="→").grid(row=1, column=1, padx=(3, 10))
-        ttk.Label(nav, text="2. Choose a task").grid(row=0, column=2, columnspan=3, sticky="w", pady=(0, 3))
+        ttk.Label(nav, text="2. Choose a task").grid(row=0, column=2, columnspan=2, sticky="w", pady=(0, 3))
 
         def destination(column, title, number, tip):
             button = ttk.Button(nav, text=title, command=lambda: self.show_step(number))
@@ -3574,11 +3579,11 @@ class App(tk.Tk):
         self.step1_nav = destination(0, "Download", 1,
             "Start here for links or playlists. Add them to the list, then choose Download All. You can also add files already on your computer.")
         self.step2_nav = destination(2, "Create Files", 2,
-            "Save screenshots, a written transcript of what people say, or both. You can load a local video here.")
-        self.step3_nav = destination(3, "Prepare for AI", 3,
-            "Make a pack of images and text for an AI assistant. Use Jobs to check progress and Shared media to control access.")
-        self.step4_nav = destination(4, "Search in Video", 4,
+            "Save screenshots, a transcript or AI packs in any combination. You can load a local video here.")
+        self.step3_nav = destination(3, "Search in Video", 3,
             "Find words visible in the picture and save screenshots of the matches. For spoken words, use Create Files → Transcript.")
+        self.ai_nav = destination(5, "AI", 4,
+            "Open watch packs, review jobs, manage shared media or set up an optional AI connection.")
 
         # Keep the notebook for page management. The buttons above switch pages.
         style = ttk.Style(self)
@@ -3593,8 +3598,10 @@ class App(tk.Tk):
         find_holder = ttk.Frame(notebook)
         notebook.add(main_holder, text="Download")
         notebook.add(shots_holder, text="Create Files")
-        notebook.add(ai_holder, text="Prepare for AI")
         notebook.add(find_holder, text="Search in Video")
+        notebook.add(ai_holder, text="AI")
+        self.ai_holder = ai_holder
+        self.find_holder = find_holder
 
         self.main_scroller = ScrollablePage(main_holder)
         self.main_scroller.pack(fill="both", expand=True)
@@ -3638,18 +3645,17 @@ class App(tk.Tk):
 
 
     def show_step(self, step: int):
-        index = {1: 0, 2: 1, 3: 2, 4: 3}.get(int(step), 0)
+        buttons = (self.step1_nav, self.step2_nav, self.step3_nav, self.ai_nav)
+        index = step - 1 if 1 <= step <= len(buttons) else 0
         self.notebook.select(index)
-        # Disable only the active navigation button. This makes the current step
-        # visually obvious while keeping the other steps one click away.
-        self.step1_nav.configure(state="disabled" if index == 0 else "normal")
-        self.step2_nav.configure(state="disabled" if index == 1 else "normal")
-        self.step3_nav.configure(state="disabled" if index == 2 else "normal")
-        self.step4_nav.configure(state="disabled" if index == 3 else "normal")
-        if index == 2:
+        for i, button in enumerate(buttons):
+            button.configure(state="disabled" if i == index else "normal")
+        if buttons[index] is self.ai_nav:
             self.refresh_ai_tree()
-            if hasattr(self, "mcp_page"): self.mcp_page.refresh_local_jobs()
-        if index == 3:
+            if hasattr(self, "mcp_page"):
+                self.mcp_page.refresh_local_jobs()
+                self.mcp_page.refresh_section()
+        elif buttons[index] is self.step3_nav:
             self.refresh_find_tree()
 
     def add_tooltip(self, widget, text):
@@ -3810,14 +3816,14 @@ class App(tk.Tk):
 
     def build_screenshot_tab(self):
         root = self.screenshot_tab
-        section = ttk.LabelFrame(root, text="Create Files — Screenshots and transcripts", padding=10)
+        section = ttk.LabelFrame(root, text="Create Files", padding=10)
         section.pack(fill="both", expand=True)
-        ttk.Label(section, text="Select videos, choose Screenshots or Transcript (or both), then click Generate selected. Your files stay on this computer.", wraplength=1080).pack(anchor="w")
+        ttk.Label(section, text="Select videos, check the outputs you want and click Generate selected. Files are saved locally.", wraplength=1080).pack(anchor="w")
         source_actions = ttk.Frame(section)
         source_actions.pack(fill="x", pady=(5, 0))
         self.button(
             source_actions, "Load Video(s)…", self.load_screenshot_videos,
-            "Choose video files on this computer to make screenshots from. They are added to this list only, not to the Download list.", scope="screenshots",
+            "Choose video files on this computer for any output. They are added to this list only, not to the Download list.", scope="screenshots",
         ).pack(side="left")
 
         table = ttk.Frame(section)
@@ -3847,7 +3853,7 @@ class App(tk.Tk):
         manage.pack(fill="x", pady=(2, 8))
         self.button(
             manage, "Select all / none", lambda: self.select_all_none(self.screenshot_tree),
-            "Select every video currently available for screenshots, or clear the selection if all are selected.", scope="screenshots",
+            "Select every video currently available for generation, or clear the selection if all are selected.", scope="screenshots",
         ).pack(side="left")
         self.button(
             manage, "Remove Loaded", self.remove_screenshot_videos,
@@ -3866,7 +3872,12 @@ class App(tk.Tk):
         words = ttk.Checkbutton(outputs, text="Transcript", variable=self.generate_transcripts, command=self.toggle_transcript_options)
         words.pack(side="left")
         self.add_tooltip(words, "Save what people say as text with timestamps. Use captions or convert speech to text on this computer.")
-        ttk.Label(outputs, text="Choose either or both.").pack(side="left", padx=14)
+        self.generate_packs = tk.BooleanVar(value=False)
+        self.pack_toggle = ttk.Checkbutton(outputs, text="AI packs", variable=self.generate_packs,
+                                           command=self.toggle_pack_options)
+        self.pack_toggle.pack(side="left", padx=(16, 0))
+        self.add_tooltip(self.pack_toggle, "Choose files for Claude, ChatGPT or close-ups. Nothing is sent to an assistant.")
+        self.build_pack_options(section)
         self.transcript_host = ttk.Frame(section)
         # The transcript controller is attached after the rest of the application.
         self.transcript_host.pack(fill="x", pady=(4,0))
@@ -3945,15 +3956,19 @@ class App(tk.Tk):
         actions.pack(fill="x", pady=(8, 0))
         self.generate_btn = self.button(
             actions, "Generate selected", self.generate_outputs,
-            "Create the checked outputs for the highlighted videos. Choose Screenshots for pictures and Transcript for spoken words. Your original files are kept.", scope="screenshots",
+            "Create the checked outputs for the highlighted videos. Your original files are kept.", scope="screenshots",
         )
         self.generate_btn.pack(side="left")
         self.stop_capture_btn = self.button(
             actions, "Stop", self.stop_generation,
-            "Stop screenshot and transcript generation. Finished files are kept.", scope="screenshots",
+            "Stop screenshots, transcripts and AI packs started here. Finished files are kept.", scope="screenshots",
         )
         self.stop_capture_btn.pack(side="left", padx=6)
         self.stop_capture_btn.configure(state="disabled")
+
+        self.pack_feedback = ttk.Frame(section)
+        ttk.Label(self.pack_feedback, textvariable=self.ai_status, wraplength=700).pack(anchor="w")
+        ttk.Progressbar(self.pack_feedback, variable=self.ai_percent, maximum=100).pack(fill="x", pady=(4, 0))
 
         self.auto_capture = tk.BooleanVar(value=False)
         auto = ttk.Checkbutton(
@@ -3980,11 +3995,80 @@ class App(tk.Tk):
         self.update_zip_hint()
         self.update_output_hint()
 
-    # ----------------------------------------------------------------- Prepare for AI: AI Watch Pack
+    def build_pack_options(self, section):
+        options = ai_pack.normalize_options(self.settings.get("ai_pack"))
+        self.pack_summary = tk.StringVar()
+        self.ai_status = tk.StringVar(value="AI packs are saved locally in AI output → jobs.")
+        self.ai_percent = tk.DoubleVar(value=0)
+        settings = self.pack_options = ttk.LabelFrame(section, text="AI pack settings", padding=8)
+        row = ttk.Frame(settings)
+        row.pack(fill="x")
+        ttk.Label(row, text="Detail").pack(side="left")
+        self.ai_detail = tk.StringVar(value=options["detail"])
+        detail = ttk.Combobox(row, textvariable=self.ai_detail, values=ai_pack.DETAIL_LEVELS, state="readonly", width=16)
+        detail.pack(side="left", padx=(6, 18))
+        self.add_tooltip(detail, "How many frames each pack gets. Standard suits most videos. Transcript only needs no download at all. Detailed decodes every frame, so it is slower.")
+        ttk.Label(row, text="Captions").pack(side="left")
+        self.ai_captions = tk.StringVar(value=options["captions"])
+        captions = ttk.Combobox(row, textvariable=self.ai_captions, values=ai_pack.CAPTION_CHOICES, state="readonly", width=18)
+        captions.pack(side="left", padx=(6, 0))
+        self.add_tooltip(captions, "Original language uses the video's own language (the creator's subtitles first, then YouTube's automatic captions). English uses English captions, machine-translated by YouTube when needed.")
+        from vsc_mcp.common import config as mcp_config, save_config as mcp_save_config
+        self.ai_local_speech = tk.BooleanVar(value=mcp_config()["watch_pack_speech"])
+        speech_box = ttk.Checkbutton(settings,
+            text="Use Whisper for local videos without captions",
+            variable=self.ai_local_speech,
+            command=lambda: mcp_save_config({"watch_pack_speech": self.ai_local_speech.get()}))
+        speech_box.pack(anchor="w", pady=(6, 0))
+        self.add_tooltip(speech_box, "Choose a speech model in Create Files → Transcript → Change…. This checkbox does not download missing source media.")
+        self.ai_detail_hint = tk.StringVar(value="")
+        ttk.Label(settings, textvariable=self.ai_detail_hint, foreground="#555", wraplength=680).pack(anchor="w", pady=(4, 0))
+        make = ttk.Frame(settings)
+        make.pack(fill="x", pady=(6, 0))
+        self.pack_formats = []
+        self.ai_claude_pdf = tk.BooleanVar(value=options["claude_pdf"])
+        self.ai_chatgpt = tk.BooleanVar(value=options["chatgpt"])
+        self.ai_frames = tk.BooleanVar(value=options["frames"])
+        for variable, text, tip in (
+            (self.ai_claude_pdf, "Claude PDF", "One PDF per video (long videos are split into parts): frames beside what is said, plus the video's details. Claude reads both the pictures and the text of a PDF."),
+            (self.ai_chatgpt, "ChatGPT images + transcript", "A folder per video with a transcript text file and a few large frame sheets. ChatGPT ignores pictures inside PDFs on Plus/Pro, so it gets the frames as images. Up to 20 files per upload."),
+            (self.ai_frames, "Full-size frames", "Every chosen frame as its own full-size picture, named by its number and time, to drag into a chat when the AI needs a closer look."),
+        ):
+            box = ttk.Checkbutton(make, text=text, variable=variable)
+            box.pack(side="left", padx=(0, 12))
+            self.pack_formats.append(box)
+            self.add_tooltip(box, tip)
+
+        self.ai_auto = tk.BooleanVar(value=options["auto"])
+        auto = ttk.Checkbutton(settings, text="Automatically make packs for new downloads and loaded videos",
+                               variable=self.ai_auto, command=self.on_ai_auto_changed)
+        auto.pack(anchor="w", pady=(8, 0))
+        self.add_tooltip(auto, "With this on, every newly downloaded or loaded video gets a pack with the settings above.")
+        for variable in (self.ai_detail, self.ai_captions, self.ai_claude_pdf, self.ai_chatgpt, self.ai_frames):
+            variable.trace_add("write", self.on_ai_options_changed)
+        self.update_ai_detail_hint()
+
+    def toggle_pack_options(self):
+        if self.generate_packs.get():
+            self.pack_options.pack(fill="x", before=self.transcript_host, pady=(5, 0))
+            self.pack_feedback.pack(fill="x", after=self.generation_actions, pady=(5, 0))
+        else:
+            self.pack_options.pack_forget()
+            self.pack_feedback.pack_forget()
+
+    def show_pack_options(self):
+        self.show_step(2)
+        self.generate_packs.set(True)
+        self.toggle_pack_options()
+        self.shot_scroller.update_idletasks()
+        self.shot_scroller.canvas.yview_moveto(
+            max(0, self.pack_options.winfo_y() - 68) / max(1, self.screenshot_tab.winfo_height()))
+        self.pack_toggle.focus_set()
+
+    # ----------------------------------------------------------------- AI: Watch packs
 
     def build_ai_tab(self):
         root = self.ai_tab
-        options = ai_pack.normalize_options(self.settings.get("ai_pack"))
         section = ttk.LabelFrame(root, text="Watch packs", padding=10)
         section.pack(fill="both", expand=True)
         ttk.Label(section, wraplength=1080, text=(
@@ -4021,44 +4105,11 @@ class App(tk.Tk):
         self.ai_summary = tk.StringVar(value="0 videos")
         ttk.Label(manage, textvariable=self.ai_summary).pack(side="right")
 
-        settings = ttk.LabelFrame(section, text="Pack settings", padding=8)
-        settings.pack(fill="x")
-        row = ttk.Frame(settings)
-        row.pack(fill="x")
-        ttk.Label(row, text="Detail").pack(side="left")
-        self.ai_detail = tk.StringVar(value=options["detail"])
-        detail = ttk.Combobox(row, textvariable=self.ai_detail, values=ai_pack.DETAIL_LEVELS, state="readonly", width=16)
-        detail.pack(side="left", padx=(6, 18))
-        self.add_tooltip(detail, "How many frames each pack gets. Standard suits most videos. Transcript only needs no download at all. Detailed decodes every frame, so it is slower.")
-        ttk.Label(row, text="Captions").pack(side="left")
-        self.ai_captions = tk.StringVar(value=options["captions"])
-        captions = ttk.Combobox(row, textvariable=self.ai_captions, values=ai_pack.CAPTION_CHOICES, state="readonly", width=18)
-        captions.pack(side="left", padx=(6, 0))
-        self.add_tooltip(captions, "Original language uses the video's own language (the creator's subtitles first, then YouTube's automatic captions). English uses English captions, machine-translated by YouTube when needed.")
-        from vsc_mcp.common import config as mcp_config, save_config as mcp_save_config
-        self.ai_local_speech = tk.BooleanVar(value=mcp_config()["watch_pack_speech"])
-        speech_box = ttk.Checkbutton(settings,
-            text="Use Whisper when captions are absent (already-downloaded files; original language)",
-            variable=self.ai_local_speech,
-            command=lambda: mcp_save_config({"watch_pack_speech": self.ai_local_speech.get()}))
-        speech_box.pack(anchor="w", pady=(6, 0))
-        self.add_tooltip(speech_box, "Choose a speech model in Create Files → Transcript → Change…. This checkbox does not download missing source media.")
-        self.ai_detail_hint = tk.StringVar(value="")
-        ttk.Label(settings, textvariable=self.ai_detail_hint, foreground="#555", wraplength=1040).pack(anchor="w", pady=(4, 0))
-        make = ttk.Frame(settings)
-        make.pack(fill="x", pady=(6, 0))
-        ttk.Label(make, text="Make:").pack(side="left")
-        self.ai_claude_pdf = tk.BooleanVar(value=options["claude_pdf"])
-        self.ai_chatgpt = tk.BooleanVar(value=options["chatgpt"])
-        self.ai_frames = tk.BooleanVar(value=options["frames"])
-        for variable, text, tip in (
-            (self.ai_claude_pdf, "Claude PDF", "One PDF per video (long videos are split into parts): frames beside what is said, plus the video's details. Claude reads both the pictures and the text of a PDF."),
-            (self.ai_chatgpt, "ChatGPT images + transcript", "A folder per video with a transcript text file and a few large frame sheets. ChatGPT ignores pictures inside PDFs on Plus/Pro, so it gets the frames as images. Up to 20 files per upload."),
-            (self.ai_frames, "Full-size frames (for close-ups)", "Every chosen frame as its own full-size picture, named by its number and time, to drag into a chat when the AI needs a closer look."),
-        ):
-            box = ttk.Checkbutton(make, text=text, variable=variable)
-            box.pack(side="left", padx=(10, 0))
-            self.add_tooltip(box, tip)
+        options_bar = ttk.Frame(section)
+        options_bar.pack(fill="x")
+        self.button(options_bar, "Pack settings…", self.show_pack_options,
+                    "Change the pack formats and detail in Create Files.", scope="ai").pack(side="left")
+        ttk.Label(options_bar, textvariable=self.pack_summary, wraplength=525).pack(side="left", padx=8)
 
         actions = ttk.Frame(section)
         actions.pack(fill="x", pady=(9, 0))
@@ -4070,15 +4121,9 @@ class App(tk.Tk):
         self.ai_stop_btn.pack(side="left", padx=6)
         self.ai_stop_btn.configure(state="disabled")
         self.button(actions, "Open AI Packs folder", self.open_ai_packs_folder,
-                    "Open the AI Packs folder inside the output folder chosen in Download.", scope="ai").pack(side="left")
-        self.ai_auto = tk.BooleanVar(value=options["auto"])
-        auto = ttk.Checkbutton(section, text="Make packs automatically for every video that finishes downloading in Download",
-                               variable=self.ai_auto, command=self.on_ai_auto_changed)
-        auto.pack(anchor="w", pady=(8, 0))
-        self.add_tooltip(auto, "With this on, every newly downloaded or loaded video gets a pack with the settings above.")
-        self.ai_status = tk.StringVar(value="Ready.")
-        ttk.Label(section, textvariable=self.ai_status, wraplength=1080).pack(anchor="w", pady=(8, 0))
-        self.ai_progress = ttk.Progressbar(section, maximum=100)
+                    "Open the jobs folder under AI output.", scope="ai").pack(side="left")
+        ttk.Label(section, textvariable=self.ai_status, wraplength=700).pack(anchor="w", pady=(8, 0))
+        self.ai_progress = ttk.Progressbar(section, variable=self.ai_percent, maximum=100)
         self.ai_progress.pack(fill="x", pady=(4, 0))
 
         guide = ttk.LabelFrame(section, text="Using a pack", padding=8)
@@ -4090,10 +4135,6 @@ class App(tk.Tk):
         ):
             ttk.Label(guide, text="• " + line, wraplength=1040).pack(anchor="w", pady=1)
 
-        for variable in (self.ai_detail, self.ai_captions, self.ai_claude_pdf, self.ai_chatgpt, self.ai_frames):
-            variable.trace_add("write", self.on_ai_options_changed)
-        self.update_ai_detail_hint()
-
     def ai_options(self) -> dict:
         return ai_pack.normalize_options({
             "detail": self.ai_detail.get(), "captions": self.ai_captions.get(),
@@ -4102,7 +4143,19 @@ class App(tk.Tk):
         })
 
     def update_ai_detail_hint(self):
-        self.ai_detail_hint.set(ai_pack.DETAIL_HINTS.get(self.ai_detail.get(), ""))
+        detail = self.ai_detail.get()
+        self.ai_detail_hint.set(ai_pack.DETAIL_HINTS.get(detail, ""))
+        labels = []
+        for box, choice in zip(self.pack_formats, (self.ai_claude_pdf, self.ai_chatgpt, self.ai_frames)):
+            box.configure(state="disabled" if detail == "Transcript only" else "normal")
+            if choice.get():
+                labels.append(box.cget("text"))
+        summary = detail
+        if detail != "Transcript only":
+            summary += " · " + (", ".join(labels) or "Choose a pack format")
+        if self.ai_auto.get():
+            summary += " · Automatic packs on"
+        self.pack_summary.set(summary)
 
     def on_ai_options_changed(self, *_args):
         self.update_ai_detail_hint()
@@ -4110,6 +4163,7 @@ class App(tk.Tk):
         save_settings(self.settings)
 
     def on_ai_auto_changed(self):
+        self.update_ai_detail_hint()
         self.settings["ai_pack"] = self.ai_options()
         save_settings(self.settings)
         if self.ai_auto.get():
@@ -4145,8 +4199,8 @@ class App(tk.Tk):
         if not hasattr(self, "ai_tree"):
             return
         try:
-            if self.notebook.index(self.notebook.select()) != 2:
-                return  # refreshed when Prepare for AI is shown; row statuses still update live
+            if self.notebook.select() != str(self.ai_holder):
+                return  # refreshed when AI is shown; row statuses still update live
         except Exception:
             pass
         selected = set(self.ai_tree.selection())
@@ -4209,34 +4263,49 @@ class App(tk.Tk):
                 self.ai_status.set(f"Could not open the pack folder: {exc}")
         return "break"
 
-    def enqueue_ai_item(self, item: dict, options: dict) -> bool:
+    def enqueue_ai_item(self, item: dict, options: dict, *, generation=False, task_id=None) -> bool:
         if item["id"] in self.ai_pending_ids:
             return False
         snapshot = copy.deepcopy({key: item.get(key) for key in ("id", "source", "title", "session")})
-        self.ai_pending_ids.add(item["id"])
-        item["ai_status"] = "Queued"
         from vsc_mcp.tasks import LocalOperation
-        op=LocalOperation('watch_pack', snapshot.get('title') or 'Watch pack',task_id=getattr(self,'_ai_task_id',None))
-        snapshot['operation_id']=op.id
-        self.ai_requests.put({"item": snapshot, "options": dict(options), "out_root": str(op.folder), 'operation_id':op.id})
+        op = LocalOperation("watch_pack", snapshot.get("title") or "Watch pack", task_id=task_id)
+        snapshot["operation_id"] = op.id
+        self.ai_pending_ids.add(item["id"])
+        if generation:
+            self.generation_pack_ids.add(item["id"])
+        item["ai_status"] = "Queued"
+        self.ai_requests.put({"item": snapshot, "options": dict(options), "out_root": str(op.folder),
+                              "operation_id": op.id, "generation": generation,
+                              "stop": self.generation_pack_stop if generation else self.ai_stop_requested})
         return True
 
-    def make_ai_packs(self):
+    def validate_pack_options(self):
         options = self.ai_options()
-        if options["detail"] != "Transcript only" and not (options["claude_pdf"] or options["chatgpt"] or options["frames"]):
-            self.ai_status.set("Tick at least one thing to make (Claude PDF, ChatGPT files or full-size frames), or choose Transcript only.")
-            return
-        selected = self.selected_ai_items()
+        if options["detail"] != "Transcript only" and not any(
+                options[key] for key in ("claude_pdf", "chatgpt", "frames")):
+            raise ValueError("Choose an AI pack format in Create Files or select Transcript only.")
+        self.ai_output_root().mkdir(parents=True, exist_ok=True)
+        return options
+
+    def make_ai_packs(self, *, selected=None, options=None):
+        # Create Files passes its own ready selection. Only Watch packs uses
+        # the separate list of URLs and can initiate a download.
+        generation = selected is not None
+        if not generation:
+            selected = self.selected_ai_items()
         if not selected:
             self.ai_status.set("Select one or more videos first. Add videos in Download.")
             return
         try:
-            self.ai_output_root().mkdir(parents=True, exist_ok=True)
-        except Exception as exc:
-            self.ai_status.set(f"Could not use the output folder: {exc}")
+            if options is None:
+                options = self.validate_pack_options()
+            from vsc_mcp.tasks import Tasks
+            task_id = Tasks().create("Watch packs")["task_id"]
+        except (OSError, ValueError) as exc:
+            self.ai_status.set(str(exc))
             return
-        from vsc_mcp.tasks import Tasks
-        self._ai_task_id=Tasks().create('Watch packs')['task_id']
+        if not generation:
+            self._ai_task_id = task_id
         self.ai_stop_requested.clear()
         queued, to_download, skipped, busy = 0, [], 0, 0
         for item in selected:
@@ -4245,8 +4314,8 @@ class App(tk.Tk):
                 continue
             is_url = urlparse(str(item.get("source") or "")).scheme.lower() in {"http", "https"}
             if self.ai_item_ready(item) or (options["detail"] == "Transcript only" and is_url):
-                queued += int(self.enqueue_ai_item(item, options))
-            elif is_url:
+                queued += int(self.enqueue_ai_item(item, options, generation=generation, task_id=task_id))
+            elif is_url and not generation:
                 to_download.append(item)
             else:
                 skipped += 1
@@ -4285,13 +4354,29 @@ class App(tk.Tk):
                 return
             if wanted:
                 self.ai_stop_requested.clear()
-            if self.enqueue_ai_item(item, self.ai_options()):
+            try:
+                options = self.validate_pack_options()
+            except (OSError, ValueError) as exc:
+                self.ai_status.set(str(exc))
+                return
+            task_id = getattr(self, "_ai_task_id", None) if wanted else None
+            if self.enqueue_ai_item(item, options, task_id=task_id):
                 self.ai_stop_btn.configure(state="normal")
 
+    def stop_generation_packs(self):
+        # Leave automatic and Watch packs requests in the shared queue alone.
+        self.generation_pack_stop.set()
+        self.generation_pack_stop = threading.Event()
+        ai_pack.stop_all("create_files")
+        self.ai_status.set("Stopping AI packs from Create Files…")
+
     def request_ai_stop(self):
+        if self.generation_pack_ids:
+            self.stop_generation_packs()
         self.ai_stop_requested.set()
         if self.ai_auto.get():
             self.ai_auto.set(False)
+            self.update_ai_detail_hint()
             self.settings["ai_pack"] = self.ai_options()
             save_settings(self.settings)
         waiting = list(self._ai_after_download)
@@ -4362,12 +4447,13 @@ class App(tk.Tk):
             request = self.ai_requests.get()
             item = request.get("item") or {}
             item_id = item.get("id")
+            stop = request["stop"]
             title = item.get("title") or (item.get("session") or {}).get("title") or item.get("source") or "Video"
             from vsc_mcp.tasks import Tasks
             task_store=Tasks();opid=request.get('operation_id')
             try:
                 if opid:task_store.update(opid,'running','Preparing watch pack',phase='preparing')
-                if self.ai_stop_requested.is_set():
+                if stop.is_set():
                     if opid:task_store.update(opid,"cancelled","Stopped before starting");task_store.checkpoint(opid)
                     self.q.put(("ai_item", {"id": item_id, "ai_status": "Stopped"}))
                     continue
@@ -4391,7 +4477,8 @@ class App(tk.Tk):
                 log(f"\nAI pack: {title}")
                 if ai_pack.normalize_options(request.get("options")).get("detail") != "Transcript only":
                     ensure_ai_libraries(emitter)
-                result = ai_pack.build_pack(job, emit=emitter, stop_event=self.ai_stop_requested)
+                with ai_pack.process_scope("create_files" if request["generation"] else "ai_pack"):
+                    result = ai_pack.build_pack(job, emit=emitter, stop_event=stop)
                 log(f"AI pack saved: {result.get('folder')}")
                 for warning in result.get("warnings") or []:
                     log(f"AI pack note: {warning}")
@@ -4672,7 +4759,7 @@ class App(tk.Tk):
         if not hasattr(self, "find_tree"):
             return
         try:
-            if self.notebook.index(self.notebook.select()) != 3:
+            if self.notebook.select() != str(self.find_holder):
                 return  # refreshed when Search in Video is shown; reading states still update live
         except Exception:
             pass
@@ -5628,14 +5715,14 @@ class App(tk.Tk):
         if not loaded:
             self.screenshot_status.set("Select videos you loaded in this tab to remove them. Videos from Download are removed in Download.")
             return
-        busy = {item["id"] for item in loaded if item["id"] in self.capture_pending_ids}
+        busy = {item["id"] for item in loaded if item["id"] in self.capture_pending_ids or item["id"] in self.ai_pending_ids}
         remove = {item["id"] for item in loaded} - busy
         self.items = [item for item in self.items if item["id"] not in remove]
         self._select_when_ready -= remove
         self.refresh_all()
         text = f"Removed {len(remove)} video(s) from this list; the files were not touched."
         if busy:
-            text += f" {len(busy)} queued for screenshots stayed; stop screenshot work first."
+            text += f" {len(busy)} queued for screenshots or AI packs stayed. Stop generation first."
         self.screenshot_status.set(text)
 
     def on_download_quality_changed(self, *_args):
@@ -6244,7 +6331,7 @@ class App(tk.Tk):
             return
         self.download_stop_requested.clear()
         snapshots = [copy.deepcopy(item) for item in targets]
-        self._download_run_ids = {item["id"] for item in targets}  # Prepare for AI waits on these
+        self._download_run_ids = {item["id"] for item in targets}  # AI waits on these
         for item in targets:
             item.update(status="Waiting to scan", error="")
         self.download_progress["value"] = 0
@@ -6450,23 +6537,28 @@ class App(tk.Tk):
 
     def generate_outputs(self):
         images, transcripts = self.generate_images.get(), self.generate_transcripts.get()
-        if not images and not transcripts:
-            self.screenshot_status.set("Select Screenshots, Transcript, or both.")
+        packs = self.generate_packs.get()
+        if not any((images, transcripts, packs)):
+            self.screenshot_status.set("Select Screenshots, Transcript or AI packs.")
             return
         selected = self.selected_ready_items()
-        if not selected and transcripts and not images:
+        if not selected and transcripts and not images and not packs:
             page=getattr(self,"transcript_page",None)
             if page and page.tree.selection():
                 page.start(False);self.screenshot_status.set(page.status.get());return
         if not selected:
             self.screenshot_status.set("Select videos above. For audio or URLs, use Transcript sources below.")
             return
-        # Validate both requested jobs before launching either. Transcript-only work
-        # intentionally does not validate screenshot schedules or ZIP settings.
-        if images:
-            try: self.editor_options()
-            except ValueError as exc:
-                self.screenshot_status.set(str(exc)); return
+        # Validate requested settings before any queue starts. An unused
+        # screenshot schedule must never block a transcript or pack.
+        try:
+            if images:
+                self.editor_options()
+            if packs:
+                options = self.validate_pack_options()
+        except (OSError, ValueError) as exc:
+            self.screenshot_status.set(str(exc))
+            return
         page = getattr(self, "transcript_page", None)
         if transcripts:
             if page is None:
@@ -6476,11 +6568,16 @@ class App(tk.Tk):
         if images:
             self.generate_screenshots()
         else:
-            self.screenshot_status.set("Transcripts started. Screenshots are off.")
+            self.screenshot_status.set("Transcripts started. Screenshots are off." if transcripts else "")
+        if packs:
+            self.make_ai_packs(selected=selected, options=options)
         self.stop_capture_btn.configure(state="normal")
 
     def stop_generation(self):
-        self.request_capture_stop()
+        if self.capture_running or self.capture_pending_ids:
+            self.request_capture_stop()
+        if self.generation_pack_ids:
+            self.stop_generation_packs()
         page = getattr(self, "transcript_page", None)
         if page and page.busy: page.stop()
 
@@ -6811,7 +6908,6 @@ class App(tk.Tk):
                         self.download_status.set(f"{value['error']} Paste the link again to retry.")
                 elif kind == "capture_busy":
                     self.capture_running = bool(value)
-                    self.stop_capture_btn.configure(state="normal" if value else "disabled")
                 elif kind == "capture_status":
                     self.screenshot_status.set(str(value))
                 elif kind == "capture_progress":
@@ -6878,8 +6974,6 @@ class App(tk.Tk):
                     if value:
                         self.capture_pending_ids.discard(value)
                     self.capture_running = not self.capture_requests.empty()
-                    if not self.capture_running:
-                        self.stop_capture_btn.configure(state="disabled")
                     changed = True
                 elif kind == "ai_busy":
                     self.ai_running = True
@@ -6887,11 +6981,14 @@ class App(tk.Tk):
                 elif kind == "ai_status":
                     self.ai_status.set(str(value))
                 elif kind == "ai_progress":
-                    self.ai_progress["value"] = max(0.0, min(100.0, float(value)))
+                    self.ai_percent.set(max(0.0, min(100.0, float(value))))
                 elif kind == "ai_item":
                     item = next((x for x in self.items if x["id"] == value["id"]), None)
                     if item:
                         item.update({k: v for k, v in value.items() if k != "id"})
+                        if item.get("ai_status") == "Stopped" and item["id"] in self.generation_pack_ids:
+                            self.ai_status.set("Stopped. Finished packs are kept.")
+                            self.ai_percent.set(0)
                         if self.ai_tree.exists(item["id"]):
                             self.ai_tree.set(item["id"], "status", self.ai_status_text(item))
                 elif kind == "ai_done_item":
@@ -6986,18 +7083,23 @@ class App(tk.Tk):
                 elif kind == "ai_request_done":
                     if value:
                         self.ai_pending_ids.discard(value)
+                        self.generation_pack_ids.discard(value)
                     if not self.ai_pending_ids:
                         self.ai_running = False
                         if not self._ai_after_download:
                             self.ai_stop_btn.configure(state="disabled")
                         if self.ai_stop_requested.is_set():
-                            self.ai_progress["value"] = 0
+                            self.ai_percent.set(0)
                             self.ai_status.set("Stopped. Finished packs are kept.")
                     changed = True
         except queue.Empty:
             pass
         if changed:
             self.refresh_all()
+        # Finishing one kind of output must not disable Stop for the others.
+        page = getattr(self, "transcript_page", None)
+        active = self.capture_running or self.capture_pending_ids or self.generation_pack_ids or (page and page.busy)
+        self.stop_capture_btn.configure(state="normal" if active else "disabled")
         if self._playlist_jobs:
             self.show_playlist_heartbeat()
         self.after(100, self.pump)
@@ -7014,7 +7116,7 @@ class App(tk.Tk):
         if reading or saving:
             self.find_status.set("Reading on-screen text is still running. Use Stop before closing." if reading else
                                  "Results are still being saved. Use Stop saving before closing.")
-            self.show_step(4)
+            self.show_step(3)
             return
         if self.download_running or self.capture_pending_ids or self.capture_running or self.ai_pending_ids:
             self.download_status.set("Work is still running. Use Stop before closing.")
@@ -7711,4 +7813,4 @@ if __name__ == "__main__":
         log("\n=== STARTUP ERROR ===")
         log(str(exc))
         traceback.print_exc()
-        input("\nPress Enter to close…")
+        raise SystemExit(1)

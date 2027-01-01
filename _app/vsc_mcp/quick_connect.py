@@ -488,7 +488,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 page = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect VSC</title>
 <style>body{font:16px system-ui;max-width:540px;margin:6vh auto;padding:24px;line-height:1.5;color:#172635}h1{font-size:26px}input,button{box-sizing:border-box;width:100%;font:inherit;padding:11px;margin:10px 0;border:1px solid #a7b4c5;border-radius:7px}button{background:#174f87;color:white;cursor:pointer}small{display:block;color:#526176}</style>
 <h1>Connect Video Screenshot Compiler</h1><p><b>CLIENT</b> can access shared videos and requested processing. Other files remain private.</p>
-<form method="post" action="/authorize"><input type="hidden" name="flow" value="FLOW"><label>Pairing code<input name="pairing_code" type="password" autocomplete="off" maxlength="64" required></label><small id="vsc-pair-status">The VSC helper fills this code. Otherwise, copy it from AI connection setup.</small><button>Approve connection</button></form>
+<form method="post" action="/authorize"><input type="hidden" name="flow" value="FLOW"><label>Pairing code<input name="pairing_code" type="password" autocomplete="off" maxlength="64" required></label><small id="vsc-pair-status">The VSC helper fills this code. Otherwise, copy it from AI → Connection setup.</small><button>Approve connection</button></form>
 <small>Only approve a connection you started. Revoke access in VSC.</small></html>'''
                 callback = values['redirect_uri'][0]
                 page = page.replace('CLIENT', html.escape(provider_for_redirect(callback))).replace('FLOW', html.escape(flow))

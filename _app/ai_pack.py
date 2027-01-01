@@ -300,7 +300,11 @@ def ffmpeg_caps(ffmpeg: str) -> dict:
     caps = {}
     try:
         result = run_cmd([ffmpeg, "-hide_banner", "-h", "long"], timeout=60)
-        caps["fps_mode"] = "-fps_mode" in (result.stdout or "") + (result.stderr or "")
+        help_text = (result.stdout or "") + (result.stderr or "")
+        # Only choose the legacy option when FFmpeg explicitly advertises it
+        # and no replacement. Current builds have removed -vsync entirely.
+        caps["fps_mode"] = (result.returncode != 0 or "-fps_mode" in help_text
+                            or "-vsync" not in help_text)
         result = run_cmd([ffmpeg, "-hide_banner", "-h", "bsf=noise"], timeout=60)
         text = (result.stdout or "") + (result.stderr or "")
         # FFmpeg 6+ can drop packets by expression; "not(key)" keeps only key pictures.
@@ -311,8 +315,11 @@ def ffmpeg_caps(ffmpeg: str) -> dict:
     return caps
 
 
-def _sync_args(ffmpeg: str) -> list[str]:
-    return ["-fps_mode", "passthrough"] if ffmpeg_caps(ffmpeg).get("fps_mode", True) else ["-vsync", "0"]
+def _sync_args(ffmpeg: str, mode: str = "passthrough") -> list[str]:
+    """Keep native timestamps for selected frames or VFR for interval captures."""
+    if ffmpeg_caps(ffmpeg).get("fps_mode", True):
+        return ["-fps_mode", mode]
+    return ["-vsync", "0" if mode == "passthrough" else mode]
 
 
 def _scale_filter(long_side: int) -> str:

@@ -4,7 +4,6 @@
 !/.gitattributes
 !/README.md
 !/README.txt
-!/Run Video Screenshot Compiler.bat
 !/_app/
 /_app/*
 !/_app/*.py
@@ -41,6 +40,7 @@
 !/packaging/
 /packaging/*
 !/packaging/build.py
+!/packaging/launcher.cs
 !/packaging/smoke.py
 !/packaging/NOTES.md
 !/packaging/release.json

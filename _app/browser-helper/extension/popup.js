@@ -33,7 +33,7 @@ function errorMessage(error) {
 async function native(message) {
   let result;
   try { result=await chrome.runtime.sendNativeMessage(HOST,message); }
-  catch {throw new Error('The VSC local bridge is unavailable. Open VSC → AI connection setup → Install helper, then retry.');}
+  catch {throw new Error('The VSC local bridge is unavailable. Open VSC → AI → Connection setup → Install helper, then retry.');}
   if (!result?.ok) throw new Error(result?.error || 'VSC did not return connection details.');
   return result.value;
 }

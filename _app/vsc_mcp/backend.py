@@ -222,7 +222,7 @@ class Evidence:
         return None
 
     def _local_captions(self, item, p, language):
-        # Same parsers as Prepare for AI. Scope sidecars to this exact shared file; do not
+        # Same parsers as AI → Watch packs. Scope sidecars to this exact shared file; do not
         # follow subtitle symlinks to unrelated files.
         sides = sorted((q for q in p.parent.iterdir() if q.suffix.lower() in {'.srt', '.vtt', '.json3'}
                         and (q.stem == p.stem or q.name.startswith(p.stem + '.'))
@@ -288,7 +288,7 @@ class Evidence:
             cues, provenance = self._local_captions(item, self.catalog.checked_path(item), language)
         if not cues and allow_transcribe:
             if not self.settings['transcription_enabled']:
-                raise ValueError('Speech fallback permission is disabled in AI connection.')
+                raise ValueError('Speech fallback permission is disabled in AI → Shared media.')
             from .speech import transcribe, ready
             if not ready():
                 raise ValueError('Local speech setup is incomplete. Restart VSC or use Retry speech setup on Transcripts.')
@@ -354,7 +354,7 @@ class Evidence:
             from .cache import prune_idle
             prune_idle(self.catalog)
             size=sum(p.stat().st_size for p in folder.rglob('*') if p.is_file()) if folder.exists() else 0
-            if size>=limit:raise ValueError('Managed media cache limit reached. Free space in Prepare for AI; original videos and task outputs are preserved.')
+            if size>=limit:raise ValueError('Managed media cache limit reached. Use AI → Jobs → Clear cache. Original videos and task outputs are preserved.')
         if shutil.disk_usage(state_root()).free < 2 * 1024**3:
             raise ValueError('Less than 2 GiB free disk space. Free space before downloading media.')
 

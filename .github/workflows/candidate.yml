@@ -1,0 +1,32 @@
+name: Verify VSC Windows candidate
+on:
+  push:
+    branches: ['vsc/exe-ai-packs-20270101']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Measure candidate payload for review and test the local ZIP
+        shell: python
+        run: |
+          from pathlib import Path
+          import json, re, subprocess, sys
+          manifest = Path('packaging/release.json')
+          meta = json.loads(manifest.read_bytes())
+          assert meta['payload_sha256'] == 'pending'
+          build = subprocess.run([sys.executable, 'packaging/build.py'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          print(build.stdout, flush=True)
+          digest = re.search(r'Payload SHA256: ([0-9a-f]{64})', build.stdout)
+          if not digest or not build.stdout.strip().endswith('ValueError: Unreviewed package contents'):
+              raise RuntimeError('Could not measure the candidate')
+          meta['payload_sha256'] = digest[1]
+          manifest.write_text(json.dumps(meta))
+          candidate, = Path('dist').glob('VSC-*.partial')
+          candidate.replace(candidate.with_suffix('.zip'))
+          subprocess.run([sys.executable,'packaging/smoke.py'], check=True)

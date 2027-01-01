@@ -239,7 +239,7 @@ def test_docs_removed_and_launcher_automatic():
     for text in ('No vidIQ credits','This does not create free ChatGPT usage','Verification scope',
                  'Developer checks (optional)','Not live-verified here','Documentation checked against'):
         assert text not in guide
-    launcher=(APP.parent/'Run Video Screenshot Compiler.bat').read_text()
+    launcher=(APP.parent/'packaging'/'launcher.cs').read_text()
     assert 'setup_ai.py' in launcher
 
 

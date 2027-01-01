@@ -1,11 +1,11 @@
 Video Screenshot Compiler
 ========================
-Build: 2026.12.31.3 — Windows x64 portable release
+Build: 2027.01.01.1 — Windows x64 portable release
 
 Portable ZIP
 ------------
 Extract the complete archive to a short, writable folder on a Windows x64 PC.
-Double-click Run Video Screenshot Compiler.bat inside VSC. Keep _app next to it.
+Open the VSC folder and double-click VSC.exe. Keep the _app folder next to it.
 Python, video tools, the on-screen reader and Small Q8 are included.
 Click Use this choice to transcribe offline with Small Q8, or Later to decide
 another time. Larger models, graphics support and online videos use the internet.
@@ -14,14 +14,15 @@ Use a fresh extracted copy when sharing. A used copy contains local settings.
 Navigation
 ----------
 1. Add videos in Download. Paste links and click Download All, or load local files.
-2. Choose any task once the video is ready.
-   Create Files saves screenshots, transcripts, or both.
-   Prepare for AI makes watch packs and lets you manage Jobs and Shared media.
+2. Choose a task once the video is ready.
+   Create Files saves screenshots, transcripts and AI packs in any combination.
    Search in Video finds words on screen and saves pictures of matching moments.
 
 These are suggested steps. You can open local files directly in Create Files or
-Search in Video, revisit saved searches, and check Jobs at any time.
-AI connection setup: plugin ZIP export, autofill, and the existing connection controls.
+Search in Video and revisit saved searches at any time.
+
+Open AI at the far right to review Watch packs, check Jobs, manage Shared media
+or open Connection setup. You can create files without connecting an assistant.
 
 Updating
 --------
@@ -33,7 +34,7 @@ older projects are reused in place.
 Plugin ZIP setup (new, optional)
 -------------------------------
 1. Start Quick Tunnel or your existing Cloudflare Stable connection.
-2. In AI connection setup, choose that connection under Plugin ZIP setup.
+2. In AI → Connection setup, choose that connection under Plugin ZIP setup.
 3. Click Create ChatGPT ZIP or Create Claude ZIP. VSC verifies the endpoint.
 4. Open the provider's Plugins upload screen and choose the generated ZIP.
 5. Complete authorization, then use Check connections to confirm provider activity.
@@ -53,12 +54,16 @@ replace, disable or authorize any existing provider connection. It does not chan
 your autoreconnect preferences. Direct connection remains a fallback if ZIP
 import is unavailable or the provider rejects the package.
 
-Generate screenshots and transcripts
------------------------------------
-In Create Files, select completed videos and choose Screenshots, Transcript, or both.
-Click Generate selected. Combined work runs in separate local workers.
-Transcript options: source and model. Advanced contains language, names/terms,
-formats, output folder and refresh. Stop stops both generation workers.
+Generate screenshots, transcripts and AI packs
+---------------------------------------------
+In Create Files, select ready videos. Check any combination of Screenshots,
+Transcript and AI packs. For an AI pack alone, uncheck Screenshots and
+Transcript, then check AI packs and choose the formats you want.
+Click Generate selected. The checked outputs run in separate local workers.
+Click Stop to cancel generation. Finished files are kept.
+
+Under Transcript, choose a source and model. Advanced contains language,
+names/terms, formats, output folder and refresh.
 For audio files or URL-only transcription, open Transcript sources & results.
 TXT, SRT, VTT and JSON exports are retained. Ordinary transcript jobs do not share
 files with an AI. Speech downloads use audio-only streams when needed.
@@ -92,7 +97,7 @@ ChatGPT and Claude authorize separately and can share the same endpoint.
 
 Autofill
 --------
-AI connection setup -> Install helper. Open chrome://extensions or
+Choose AI → Connection setup → Install helper. Open chrome://extensions or
 edge://extensions, enable Developer mode -> Load unpacked, select
 _app/browser-helper/extension, and pin VSC Connection Autofill.
 Click Claude setup to open its connector form directly, then Fill this page.
@@ -130,7 +135,7 @@ Task folders and progress
 New ordinary output defaults to Local output. Saved custom/older paths are kept.
 AI output/jobs/<task>/operations/<operation>/ holds task records, selected frames,
 and exports. Related MCP calls can reuse task_id. New task locations can be changed
-in Prepare for AI -> Jobs. Existing folders are not moved. Click Open in a job row to
+in AI → Jobs. Existing folders are not moved. Click Open in a job row to
 open its task folder. Desktop jobs retain their normal outputs; their task record
 records those locations. Counts show available images (new and reused separately),
 not fabricated download-byte totals. Unknown totals remain unknown.
@@ -173,9 +178,9 @@ MCP evidence permissions
 Transcript-only MCP requests remain captions-only unless the assistant explicitly
 requests speech fallback. Installing the model does not authorize every request
 to download audio. Local media stays private until explicitly shared.
-The AI Watch Packs checkbox uses your selected speech engine
-for already-local audio. URL-only Watch Packs keep their existing acquisition
-rules; use Create Files transcripts for standalone URL/audio transcription.
+Under Create Files → AI packs, enable "Use Whisper when captions are absent"
+to transcribe audio already on this computer with the selected speech engine.
+For standalone URL or audio transcription, use Create Files → Transcript.
 
 Download
 ----------------------------
@@ -254,10 +259,9 @@ Create Files — Screenshots
 --------------------
 - Successfully downloaded or validated videos appear on Create Files as soon as they
   are ready, even while later videos are still downloading.
-- "Load Video(s)…" on Create Files adds video files from this computer for
-  screenshots only. They are checked, then selected and ready to generate; they
-  never appear in the Download list or its estimates and are never
-  downloaded. "Remove Loaded" takes selected ones off the list (the files are
+- "Load Video(s)…" in Create Files adds local videos for any output. VSC checks
+  the files and selects them for generation. They stay out of the Download list
+  and its estimates. "Remove Loaded" takes selected ones off the list (the files are
   not deleted); videos from Download are removed in Download. Loading the same file
   in Download later moves it into the Download list too, without a duplicate. If
   "Create screenshots ... for all completed videos" is ticked, loaded videos
@@ -302,16 +306,15 @@ Create Files — Screenshots
   frames, so requests may map to the same frame or to the next available frame;
   actual capture timestamps are recorded in timestamps.csv.
 - Schedule settings and the FFmpeg worker setting are remembered between runs.
-- "Generate screenshots" applies the current settings to the videos selected on
-  Create Files.
+- Check Screenshots and click "Generate selected" to apply the current settings
+  to the videos selected in Create Files.
 - "Create screenshots with these settings for all completed videos" is an
   automatic mode. When enabled, each newly completed download is queued for
   screenshots using the settings active when that video becomes ready.
 - Screenshot creation runs on its own worker queue, so one video can be generating
   screenshots while the download worker continues with later videos.
-- The Screenshot Generation Stop button stops immediately: active FFmpeg screenshot
-  processes are terminated and queued screenshot jobs are cancelled instead of
-  waiting for the current video to finish.
+- Stop terminates active FFmpeg screenshot processes and cancels queued
+  screenshot jobs. It also stops transcript and AI pack generation.
 - Downloaded source videos are always kept. Source videos are never embedded in
   the screenshot ZIP.
 - All application buttons have hover tooltips.
@@ -345,9 +348,9 @@ ZIP parts (optional)
   (2 before 10). Part 01 starts with index.html, timestamps.csv and the other
   small files. Extracting every part into one folder recreates the complete
   screenshot folder exactly as a normal run would leave it.
-- A size limit applies to the whole ZIP file, so no part is bigger than the
-  limit. A single file bigger than the limit gets a part to itself (noted in the
-  console window). A file-count limit counts every file in the part.
+- A size limit applies to the whole ZIP file. If a single file is bigger than
+  the limit, it gets a part to itself. A file-count limit counts every file in
+  the part.
 - Four parts are written at a time. Each part is read back and every file's
   CRC-32 is checked before it gets its final name. The unzipped folder is
   deleted only after ALL parts have passed.
@@ -364,29 +367,33 @@ ZIP parts (optional)
   screenshots made, its real average screenshot size is used instead. Actual
   sizes vary with what is on screen.
 
-Prepare for AI — Watch packs
-----------------------
-Prepare for AI -> Watch packs turns
-each video into a pack they can read in an ordinary chat (web, desktop or phone):
-the video's details (title, channel, date, link, chapters, description, YouTube's
-"most replayed" moments) and its timestamped transcript, plus key frames picked
-where the picture changes. No API keys, extensions or agent apps are needed.
+Create Files — AI packs
+-----------------------
+A watch pack combines video details, a timestamped transcript when available
+and key frames chosen where the picture changes. Details can include the title,
+channel, date, link, chapters, description and YouTube's "most replayed" moments.
+You can use these files in a chat on the web, desktop or phone. Creating a pack
+saves files locally and requires no API keys, extensions or AI connection.
 
-Quick use:
-  1. Download: paste links or a playlist (or load video files).
-  2. Prepare for AI -> Watch packs: the videos are listed and selected; click "Make AI packs for
-     selected". Videos not downloaded yet are downloaded first with the Download
-     settings (720p or 1080p is plenty for packs and downloads faster).
-  3. Upload:
+  1. Select ready videos in Create Files, then check AI packs.
+  2. Choose Claude PDF, ChatGPT images + transcript, Full-size frames or a
+     combination. Choose Transcript only under Detail for just the text.
+  3. Click Generate selected. To open a finished pack, go to AI → Watch packs
+     and double-click the video's row.
+  4. If you want to share a pack, choose the files you need.
      Claude  — drag the video's "for Claude" PDF into the chat and ask.
      ChatGPT — open the video's "for ChatGPT" folder, select every file in it and
                drag them in. With several "upload" folders, send each one as its
                own message, in order (ChatGPT takes up to 20 files per message).
-     Close-up — every frame is also saved full size in "frames", named by its
-               number and time (e.g. "012 - 00-03-45.jpg"); drag in the one the
-               AI asks for.
+     Close-up — if you checked Full-size frames, open "frames" and choose an
+               image by its number and time, such as "012 - 00-03-45.jpg".
 
-Settings (remembered between runs):
+For a link still awaiting download, open AI → Watch packs.
+Select its row and click "Make AI packs for selected". VSC uses the settings
+from Create Files → AI packs. It downloads missing videos first with the
+Download settings, unless you chose Transcript only.
+
+Pack settings in Create Files (remembered between runs)
 - Detail: Transcript only (no download, no pictures, very fast) · Light · Standard
   (default) · Detailed. Light and Standard decode only the video's key pictures
   (encoders add one at most scene cuts and every few seconds), so even long
@@ -403,14 +410,11 @@ Settings (remembered between runs):
 - Captions: Original language (the creator's subtitles first, then YouTube's
   automatic captions in the video's own language) or English (machine-translated
   by YouTube when needed). Local files use a same-name .srt/.vtt file next to the
-  video or subtitles stored inside it. Videos without captions get frames only;
-  the pack says so.
-- Make: Claude PDF / ChatGPT images + transcript / Full-size frames — untick what
-  you don't use.
-- "Make packs automatically for every video that finishes downloading in Download"
-  works like Create Files's automatic screenshots.
+  video or subtitles stored inside it. When captions are missing, VSC can use
+  Whisper on a local file. If no transcript is available, the pack says so.
+- Turn on automatic packs to create a pack as each new video becomes ready.
 
-What is in a pack (Output folder\AI Packs\<title> [id]):
+Pack contents under AI output/jobs/<task>/operations/<operation>/AI Packs
 - "<title> - for Claude.pdf": page 1 has the details and a short guide for the
   AI; then storyboard pages with up to 4 frames (6 for very long videos), each
   labelled with its number and the time it is on screen, beside what is said in
@@ -426,8 +430,7 @@ What is in a pack (Output folder\AI Packs\<title> [id]):
   PDF per video, is quicker.
 - "frames": every chosen frame, full size (up to 2560 px on the long side).
 - Transcript only: one "<title> - transcript (for Claude or ChatGPT).txt".
-A pack is never overwritten: making it again creates "<title> [id] (2)".
-Double-click a finished row in Prepare for AI -> Watch packs to open its pack folder.
+Each new run keeps earlier packs intact.
 
 Search in Video
 -----------------------
@@ -440,9 +443,9 @@ that, searching every video read so far takes about a second, however many
 hours they hold.
 
 Quick use:
-  1. Add the videos: links or a playlist in Download, or "Load Video(s)…" on
-     Search in Video for video files you already have (also listed in Create Files and Prepare for AI,
-     like videos loaded in Create Files; "Remove Loaded" takes them off the list).
+  1. Add links or a playlist in Download, or choose "Load Video(s)…" in
+     Search in Video for local files. Local videos also appear in Create Files
+     and AI → Watch packs. Use "Remove Loaded" to take them off the list.
   2. Search in Video: select them, type what to look for (one search per line; paste a
      whole list of skill names to look for all of them at once) and click
      "Find and save". It reads the videos that aren't read yet (videos not
@@ -596,12 +599,14 @@ copy is available, VSC fetches the affected dependency and checks its hash.
 If Python itself cannot start, a fresh extraction or internet access is needed.
 If the launcher or its repair files are missing, extract the complete ZIP again.
 Use a new release to update the tools.
-These setup notes describe the source distribution.
+
+Source checkout only
+--------------------
+For development, follow the Windows virtual environment setup in README.md.
+After setup, use that environment's Python to run _app/video_screenshot_compiler.py.
 - yt-dlp and FFmpeg support are kept in the program's private environment.
-- Pillow and fpdf2 (pictures and PDFs for Prepare for AI) are installed there too, plus the
-  optional uharfbuzz (correct Arabic, Hebrew, Indic and Thai text in the PDF). They
-  are installed separately from yt-dlp, so they can never hold back its update; if
-  they are missing when a pack is made, the program installs them once by itself.
+- The updater installs Pillow and fpdf2 for AI pack pictures and PDFs, plus
+  optional uharfbuzz for Arabic, Hebrew, Indic and Thai text in PDFs.
 - The Search in Video text reader (RapidOCR 3.10.0 with its built-in PP-OCR models, on ONNX
   Runtime; the DirectML build on Windows, so the graphics card can help) is
   installed there once and then kept as it is, separately from yt-dlp. If it is

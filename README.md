@@ -5,23 +5,40 @@ Video Screenshot Compiler (VSC) is a Windows desktop app for capturing video fra
 ## Get started
 
 1. Download the **VSC Windows x64 ZIP** under [Releases](../../releases/latest). The automatic GitHub source archives are for developers.
-2. Extract the entire ZIP to a writable folder. Keep the `_app` folder next to the launcher.
-3. Open **VSC** and double-click **Run Video Screenshot Compiler.bat**. The ZIP includes Python, FFmpeg, FFprobe, the downloader, the screen text reader and the Small Q8 speech model. Leave Small Q8 selected and click **Use this choice** to transcribe offline. You can also choose **Later**.
-4. Start in **Download**. Paste video links and click **Download All**, or add files from your computer. When a video is ready, choose any task.
+2. Extract the entire ZIP to a writable folder. Open the **VSC** folder and double-click **VSC.exe**. Keep the `_app` folder beside it. The ZIP includes Python, FFmpeg, FFprobe, the downloader, the screen text reader and the Small Q8 speech model.
+3. Leave Small Q8 selected and click **Use this choice** to transcribe offline. You can also choose **Later**.
+
+## Add videos and choose a task
+
+Start in **Download** under **1. Add videos**. Paste video links and click **Download All**, or add files from your computer. Once a video is ready, use either option under **2. Choose a task**. You can also open local videos directly in either task.
 
 | Task | What it does |
 | --- | --- |
-| **Create Files** | Save screenshots, a transcript of spoken words, or both. Select videos and click **Generate selected**. |
-| **Prepare for AI** | Package pictures and text for an assistant. Check progress under **Jobs** and control access under **Shared media**. |
+| **Create Files** | Select videos, check any combination of **Screenshots**, **Transcript** and **AI packs**, then click **Generate selected**. |
 | **Search in Video** | Find words visible on screen and save pictures of the matching moments. |
 
-You can open a local video directly in **Create Files** or **Search in Video**. You can also revisit past results at any time.
+Under **Create Files → AI packs**, choose **Claude PDF**, **ChatGPT images + transcript** or **Full-size frames**. You can select multiple formats. VSC saves the files locally. No AI connection is required.
+
+Open **AI** at the far right to review **Watch packs**, track **Jobs**, manage **Shared media** or open **Connection setup**. You can use these controls at any time.
+
+## Repair and updates
 
 The launcher checks for missing files locally. Keep the original ZIP beside the extracted folder for offline repair. If needed, VSC downloads the affected dependency and verifies its checksum. If Python itself cannot start, recovery requires internet access or a fresh extraction. A complete copy needs no online setup for local work.
 
 For an update, close VSC and extract the new release into a fresh folder. Keep your previous installation and output folders until you have moved the projects you need.
 
-For a source checkout, install 64-bit Python 3.12 with Tcl/Tk and put FFmpeg and FFprobe on PATH. The source launcher creates a private environment and downloads its dependencies.
+## Run from source on Windows
+
+Install 64-bit Python 3.12 with Tcl/Tk and put FFmpeg and FFprobe on PATH. From the repository root, run the following commands in PowerShell. Use a dedicated virtual environment because the runtime updater removes obsolete packages.
+
+```powershell
+py -3.12 -m venv _app\.venv
+.\_app\.venv\Scripts\python.exe _app\update_runtime.py
+.\_app\.venv\Scripts\python.exe _app\setup_ai.py
+.\_app\.venv\Scripts\python.exe _app\video_screenshot_compiler.py
+```
+
+After setup, use the last command to start VSC.
 
 ## Download choices
 

@@ -261,7 +261,7 @@ export class VscBridge {
       <h1>Connect Video Screenshot Compiler</h1><p><b>${provider}</b> can access shared videos and requested processing. Other files remain private.</p>
       <form method="POST" action="/authorize"><input type="hidden" name="flow" value="${esc(id)}">
       <label>Pairing code<input type="password" name="pairing_code" autocomplete="off" required maxlength="64"></label>
-      <small id="vsc-pair-status">The VSC helper fills this code. Otherwise, copy it from AI connection setup.</small>
+      <small id="vsc-pair-status">The VSC helper fills this code. Otherwise, copy it from AI → Connection setup.</small>
       <button type="submit">Approve connection</button></form><small>Only approve a connection you started. Revoke access in VSC.</small></html>`,200,p.redirect_uri);
   }
 

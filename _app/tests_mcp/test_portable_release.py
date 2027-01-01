@@ -1,5 +1,8 @@
 import hashlib
+import importlib.util
 import json
+from pathlib import Path
+import struct
 import zipfile
 
 import pytest
@@ -68,3 +71,49 @@ def test_only_missing_dependencies_are_restored(tmp_path):
 def test_repair_rejects_unexpected_targets(tmp_path, name):
     with pytest.raises(ValueError):
         portable.destination(tmp_path, name)
+
+
+def load_builder():
+    script = Path(__file__).resolve().parents[2] / 'packaging/build.py'
+    spec = importlib.util.spec_from_file_location('vsc_package_builder', script)
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    return builder
+
+
+def test_launcher_build_pins_runtime_and_packages_existing_icons(tmp_path, monkeypatch):
+    builder = load_builder()
+    inputs = json.loads((builder.PACK / 'inputs.json').read_bytes())
+    python, = [item for item in inputs if item['name'].startswith('cpython-')]
+    assert not any(name.lower().endswith('.bat') for name in builder.META['source'])
+    monkeypatch.setenv('SystemRoot', str(tmp_path / 'Windows'))
+    monkeypatch.setattr(builder, 'DIST', tmp_path)
+    monkeypatch.setattr(builder, 'LAUNCHER', tmp_path / 'VSC.exe')
+
+    def compile_launcher(args, *, cwd, check):
+        assert check and args[0].name == 'csc.exe'
+        assert '/target:winexe' in args and '/platform:x64' in args
+        assert args[-1] == builder.PACK / 'launcher.cs'
+        assert (cwd / 'python-pin.txt').read_text().splitlines() == [python['url'], python['sha256']]
+        icon = (cwd / 'VSC.ico').read_bytes()
+        assert struct.unpack_from('<HHH', icon) == (0, 1, 3)
+        for index, size in enumerate([16, 48, 128]):
+            width, height, _, _, _, _, length, offset = struct.unpack_from('<BBBBHHII', icon, 6 + 16 * index)
+            assert width == height == size
+            original = builder.ROOT / f'_app/browser-helper/extension/icons/{size}.png'
+            assert icon[offset:offset + length] == original.read_bytes()
+        (cwd / 'VSC.exe').write_bytes(b'compiled')
+
+    monkeypatch.setattr(builder.subprocess, 'run', compile_launcher)
+    builder.build_launcher(inputs)
+    assert builder.LAUNCHER.read_bytes() == b'compiled'
+    assert list(tmp_path.iterdir()) == [builder.LAUNCHER]
+
+
+def test_launcher_build_rejects_unreviewed_source_or_bad_runtime():
+    builder = load_builder()
+    with pytest.raises(ValueError, match='recovery pin'):
+        builder.build_launcher([dict(name='cpython-test.tar.gz', url='http://invalid/', sha256='bad')])
+    builder.META['launcher_sha256'] = '0' * 64
+    with pytest.raises(ValueError, match='Unreviewed Windows launcher'):
+        builder.build_launcher([])

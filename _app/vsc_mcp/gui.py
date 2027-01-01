@@ -28,11 +28,7 @@ class ConnectionPage:
         self.provider=tk.StringVar(value=config().get('browser_provider','ChatGPT'))
         if self.provider.get() not in PROVIDERS:self.provider.set('ChatGPT')
         self.pair=tk.StringVar(value='');self.endpoint=tk.StringVar(value=(config()['worker_url']+'/mcp') if config()['worker_url'] else '')
-        strip=app.navbar; self.strip=strip
-        setup=ttk.Button(strip,text='AI connection setup',command=self.show)
-        setup.grid(row=1,column=6,sticky='e',padx=(6,0))
-        app.add_tooltip(setup, 'Optional. Connect an assistant to VSC and review its permissions. You can make files and search videos without connecting an account.')
-        holder=ttk.Frame(app.notebook);app.notebook.add(holder,text='AI connection setup')
+        holder=ttk.Frame(app.ai_sections)
         self.holder=holder
         scroll=scroller_class(holder);scroll.pack(fill='both',expand=True);root=scroll.content
         root.columnconfigure(0,weight=1)
@@ -71,17 +67,24 @@ class ConnectionPage:
         shared_scroll=scroller_class(self.library_holder);shared_scroll.pack(fill='both',expand=True)
         shared_scroll.content.columnconfigure(0,weight=1)
         self.build_library(shared_scroll.content,0);self.build_permissions(shared_scroll.content,1)
+        app.ai_sections.add(self.holder,text='Connection setup')
+        app.ai_sections.bind('<<NotebookTabChanged>>',self.refresh_section,add='+')
         self.app.after(150,self.pump)
         client.export_configuration(APP_DIR/'ai-connection')
         if config()['autostart']:self.background(lambda:client.ensure_running(),lambda _:self.refresh(),quiet=True)
         else:self.status.set('Local service: off')
         self.refresh_library();self.app.after(2500,self.periodic)
 
+    def refresh_section(self, event=None):
+        selected=self.app.ai_sections.select()
+        if selected==str(self.holder):
+            self.refresh()
+        elif selected==str(self.library_holder):
+            self.refresh_library()
+
     def show(self):
-        self.app.notebook.select(self.holder)
-        for name in ('step1_nav','step2_nav','step3_nav','step4_nav'):
-            getattr(self.app,name).configure(state='normal')
-        self.refresh();self.refresh_library()
+        self.app.show_step(4)
+        self.app.ai_sections.select(self.holder)
 
     def group(self,root,text,row):
         f=ttk.LabelFrame(root,text=text,padding=10);f.grid(row=row,column=0,sticky='nsew',padx=12,pady=7);f.columnconfigure(0,weight=1);return f
@@ -524,6 +527,8 @@ class ConnectionPage:
                     try:done(value)
                     except Exception as exc:self.detail.set(public_error(exc))
         except queue.Empty:pass
+        app.ai_sections.add(self.holder,text='Connection setup')
+        app.ai_sections.bind('<<NotebookTabChanged>>',self.refresh_section,add='+')
         self.app.after(150,self.pump)
 
     def refresh(self):

@@ -6,7 +6,7 @@ import os
 import subprocess
 import tempfile
 import zipfile
-from build import META, TARGET, digest, safe
+from build import LAUNCHER, META, TARGET, digest, safe
 
 
 def inspect_bundle():
@@ -20,7 +20,7 @@ def inspect_bundle():
                 raise ValueError(name)
             seen.add(name.casefold())
             relative = name[4:]
-            if relative not in META['source'] and relative!='START HERE.txt' and not relative.startswith(
+            if relative not in META['source'] and relative not in ('START HERE.txt', LAUNCHER.name) and not relative.startswith(
                     ('_app/notices/','_app/tools/','_app/python/','_app/whisper-native/')):
                 raise ValueError('Unexpected application file '+name)
             data = hashlib.sha256()
@@ -29,6 +29,10 @@ def inspect_bundle():
                     data.update(block)
             if relative in META['source'] and META['source'][relative] != data.hexdigest():
                 raise ValueError('Unexpected source hash '+relative)
+            if relative == LAUNCHER.name:
+                if data.hexdigest() != digest(LAUNCHER):
+                    raise ValueError('Unexpected executable in release')
+                continue
             value.update(relative.encode('utf8')+b'\0'+data.digest())
         for name in ['python.exe','DLLs/_tkinter.pyd','tcl/tk8.6/tk.tcl','tcl/tcl8.6/init.tcl',
                      'msvcp140.dll','vcomp140.dll','Lib/site-packages/onnxruntime/capi/DirectML.dll',
@@ -39,6 +43,9 @@ def inspect_bundle():
                      'cpu-b5907/whisper.dll','cpu-b5907/ggml.dll','cpu-b5907/ggml-base.dll','cpu-b5907/.complete']:
             archive.getinfo('VSC/_app/whisper-native/'+name)
         archive.getinfo('VSC/_app/notices/portable-files.json')
+        archive.getinfo('VSC/VSC.exe')
+        if any(name.endswith('.bat') and name.count('/') == 1 for name in seen):
+            raise ValueError('Unexpected batch launcher')
         if archive.comment or value.hexdigest() != META['payload_sha256']:
             raise ValueError('Release payload mismatch')
     print('Payload and CRC checks passed for', len(seen),'entries',flush=True)
@@ -59,7 +66,7 @@ def windows_test(directory):
                 VSC_MCP_STATE=str(directory/'state'),PYTHONUTF8='1')
     state = directory/'state'
     state.mkdir()
-    (state/'config.json').write_text('{"autostart":false}')
+    (state/'config.json').write_text('{"autostart":false,"watch_pack_speech":false}')
     env = dict(bare, PATH=str(py.parent)+';'+str(app/'tools')+';'+bare['PATH'],
                VSC_PORTABLE='1',VSC_TESTING='1',TCL_LIBRARY=str(py.parent/'tcl/tcl8.6'),
                TK_LIBRARY=str(py.parent/'tcl/tk8.6'))
@@ -107,6 +114,18 @@ detail=core.probe_source_details(core.find_ffprobe(),Path('check.mp4'))
 assert detail['width']==320 and detail['height']==240
 subprocess.run([core.find_ffmpeg(),'-loglevel','error','-i','check.mp4','-frames:v','1','sample.png'],check=True)
 assert cv2.imread('sample.png').shape[:2] == (240,320)
+# Use the same schedule engine as Generate selected, including timestamp selection.
+shots = Path('scheduled')
+shots.mkdir()
+subprocess.run([core.find_ffmpeg(),'-loglevel','error','-f','lavfi','-i',
+                'testsrc2=size=96x64:rate=2:duration=528','-c:v','mpeg4','schedule.mp4'],check=True)
+plan = core.normalize_schedules([{'value':9}, {'value':300,'offset':1}])
+frames, targets, actual, _ = core.run_scheduled_screenshot_capture(
+    core.find_ffmpeg(), Path('schedule.mp4'), shots, {'duration':528,'fps':2,'frame_count':1056},
+    plan, core.ScreenshotProgress(lambda *_: None,61), 1, 1)
+assert len(frames)==61 and all(f.stat().st_size for f in frames)
+assert targets==actual==sorted([*range(0,528,9),1,301])
+print('Bundled FFmpeg produced 61 scheduled screenshots at the expected timestamps.',flush=True)
 # Only generated local video bytes are used. No provider, sign-in or live link.
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading, re, hashlib
@@ -152,13 +171,20 @@ with ThreadingHTTPServer(('127.0.0.1',0),Fixture) as server:
 window=core.App()
 window.update_idletasks()
 assert hasattr(window,'transcript_page') and hasattr(window,'mcp_page')
-assert [b.cget('text') for b in (window.step1_nav,window.step2_nav,window.step3_nav,window.step4_nav)] == [
-    'Download','Create Files','Prepare for AI','Search in Video']
+assert [b.cget('text') for b in (window.step1_nav,window.step2_nav,window.step3_nav,window.ai_nav)] == [
+    'Download','Create Files','Search in Video','AI']
 assert window.download_all_btn.cget('text') == 'Download All'
+assert window.notebook.index('end') == 4
+assert [window.ai_sections.tab(tab,'text') for tab in window.ai_sections.tabs()] == [
+    'Watch packs','Jobs','Shared media','Connection setup']
+assert window.mcp_page.holder.master is window.ai_sections
+assert not window.generate_packs.get() and not window.pack_options.winfo_manager()
+failures = []
+window.report_callback_exception = lambda kind, value, tb: failures.append(str(value))
 import time
 window.geometry('840x620')
 window.update()
-buttons = [window.step1_nav, window.step2_nav, window.step3_nav, window.step4_nav]
+buttons = [window.step1_nav, window.step2_nav, window.step3_nav, window.ai_nav]
 for number in (4,2,3,1):
     buttons[number-1].invoke()
     # Win32 delivers window geometry and mapping through the normal event queue.
@@ -174,6 +200,45 @@ for number in (4,2,3,1):
         time.sleep(0.05)
     assert window.notebook.index('current') == number-1
 print('Navigation widths at minimum window size',sizes,flush=True)
+assert window.ai_nav.winfo_x() + window.ai_nav.winfo_width() >= window.navbar.winfo_width() - 15
+window.mcp_page.show()
+window.update()
+assert window.notebook.select()==str(window.ai_holder)
+assert window.ai_sections.select()==str(window.mcp_page.holder)
+window.step2_nav.invoke()
+window.pack_toggle.invoke()
+window.update()
+assert window.pack_options.winfo_ismapped()
+assert [box.cget('text') for box in window.pack_formats]==['Claude PDF','ChatGPT images + transcript','Full-size frames']
+assert all(str(box).startswith(str(window.screenshot_tab)+'.') and box.winfo_ismapped()
+           and box.winfo_rootx()+box.winfo_reqwidth()<=window.winfo_rootx()+window.winfo_width()
+           for box in window.pack_formats)
+window.ai_detail.set('Transcript only')
+assert all(box.instate(['disabled']) for box in window.pack_formats)
+window.ai_detail.set('Standard')
+window.generate_images.set(False)
+window.toggle_screenshot_options()
+# No AI connection or download. Select only one of two rows in Create Files.
+src = str(Path('check.mp4').resolve())
+window.items = [dict(id=name,source=src,title=name,screenshot_only=True,
+                     session=dict(source=src,details=detail,title=name,local_source=True))
+                for name in ('first','second')]
+window.refresh_screenshot_tree()
+window.screenshot_tree.selection_set('second')
+window.generate_btn.invoke()
+assert window.generation_pack_ids=={'second'}, (failures,window.screenshot_status.get(),window.ai_status.get())
+deadline=time.monotonic()+40
+while window.ai_pending_ids and time.monotonic()<deadline:
+    window.update()
+    time.sleep(.025)
+assert not window.ai_pending_ids and 'ai_result' not in window.items[0]
+pack = window.items[1].get('ai_result')
+assert pack, (failures,window.ai_status.get())
+assert pack['pdfs'] and Path(pack['pdfs'][0]).is_file()
+assert pack['chatgpt_folders'] and any(Path(pack['chatgpt_folders'][0]).glob('*.jpg'))
+assert pack['frames_folder'] and any(Path(pack['frames_folder']).glob('*.jpg'))
+assert not failures, failures
+print('Step 2 generated all three AI pack formats for the selected video only.',flush=True)
 window.destroy()
 print('Windows app, private runtime, tools and screenshot passed',flush=True)
 """
@@ -194,12 +259,13 @@ print('Windows app, private runtime, tools and screenshot passed',flush=True)
     finally:
         copy.unlink()
     print('Recovered missing downloader from the original archive.',flush=True)
-    # Use the real batch entry point with only Windows on PATH. The first model
-    # choice dialog proves that the launcher reached a live application window.
-    launcher = folder/'Run Video Screenshot Compiler.bat'
-    cmd = str(system/'System32/cmd.exe')
-    process = subprocess.Popen([cmd,'/d','/c','call',launcher.name],cwd=folder,
-        env=bare,stdin=subprocess.DEVNULL)
+    # Check the Windows GUI subsystem and start outside the installation folder.
+    launcher = folder/'VSC.exe'
+    exe = launcher.read_bytes()
+    pe = int.from_bytes(exe[60:64], 'little')
+    assert exe[:2] == b'MZ' and exe[pe:pe+4] == b'PE\0\0'
+    assert int.from_bytes(exe[pe+24+68:pe+24+70], 'little') == 2
+    process = subprocess.Popen([launcher],cwd=directory,env=bare,stdin=subprocess.DEVNULL)
     try:
         import ctypes
         import time
@@ -209,7 +275,7 @@ print('Windows app, private runtime, tools and screenshot passed',flush=True)
         while time.monotonic()<deadline and process.poll() is None:
             if user.FindWindowW(None,'Speech recognition') and user.FindWindowW(None,
                     'Video Screenshot Compiler '+chr(8212)+' '+META['version']):
-                print('Actual batch launcher reached the first speech choice.',flush=True)
+                print('VSC.exe reached the first speech choice.',flush=True)
                 break
             time.sleep(0.5)
         else:
