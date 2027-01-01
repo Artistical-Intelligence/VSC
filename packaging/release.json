@@ -67,6 +67,6 @@
     "_app/web_bridge/worker.mjs": "e8147ba4d1229e50563f4bfdcb583a40f8b812eb8f2f79404bdd941168a2c056",
     "_app/zip_parts.py": "4cbd779a9589aa15725a5b5c9cb6f7e9c6284883300d0ad9a2c3b0a647969dbb"
   },
-  "payload_sha256": "pending",
+  "payload_sha256": "129b579379a8d94cfd8eb1fd24c9f725299c17165f93f7ab57aaeaa2d001b1f2",
   "launcher_sha256": "c0f72115708d248de3ca90d2189f3635796f57c9dfee34bf6dea24f42be4cc40"
 }
